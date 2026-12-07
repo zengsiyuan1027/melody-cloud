@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>Melody Cloud</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- ---------------------------------------------------------------- auth -->
+<section id="auth" class="auth">
+  <div class="auth-card">
+    <div class="brand">
+      <div class="logo">M</div>
+      <div>
+        <h1>Melody Cloud</h1>
+        <p class="muted">你的私人音乐云</p>
+      </div>
+    </div>
+
+    <div class="tabs" id="authTabs">
+      <button class="tab active" data-mode="login">登录</button>
+      <button class="tab" data-mode="register">注册</button>
+    </div>
+
+    <form id="authForm" autocomplete="on">
+      <label class="field">
+        <span>用户名</span>
+        <input id="username" name="username" type="text" autocomplete="username"
+               maxlength="32" required placeholder="字母、数字、_ . -">
+      </label>
+      <label class="field">
+        <span>密码</span>
+        <input id="password" name="password" type="password" autocomplete="current-password"
+               maxlength="128" required placeholder="至少 8 位">
+      </label>
+      <label class="field hidden" id="codeField">
+        <span>邀请码</span>
+        <input id="code" type="text" maxlength="64" placeholder="站点开启邀请制时需要">
+      </label>
+      <p id="authError" class="error hidden"></p>
+      <button class="btn primary block" id="authSubmit" type="submit">登录</button>
+    </form>
+    <p class="hint">登录状态保存在本机浏览器，公共电脑请用完后退出。</p>
+    <p class="hint dl-foot"><a href="/download">下载 Android 客户端 →</a></p>
+  </div>
+</section>
+
+<!-- ---------------------------------------------------------------- shell -->
+<div id="shell" class="shell hidden">
+  <header class="topbar">
+    <div class="brand small">
+      <div class="logo">M</div>
+      <strong>Melody Cloud</strong>
+    </div>
+    <div class="search">
+      <input id="search" type="search" placeholder="搜索歌曲、歌手、专辑">
+    </div>
+    <div class="userbox">
+      <button class="btn ghost" id="uploadBtn">上传音乐</button>
+      <button class="avatar" id="userBtn" title="账号">M</button>
+      <div class="menu hidden" id="userMenu">
+        <div class="menu-head">
+          <strong id="menuName">—</strong>
+          <span class="muted" id="menuQuota"></span>
+        </div>
+        <button data-act="admin" id="adminEntry" class="hidden">站点管理</button>
+        <button data-act="password">修改密码</button>
+        <button data-act="sessions">登录设备</button>
+        <button data-act="logout" class="danger">退出登录</button>
+      </div>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <button class="nav active" data-view="all">
+      <span class="ico">♪</span> 全部音乐
+    </button>
+    <button class="nav" data-view="fav">
+      <span class="ico">♥</span> 我的收藏
+    </button>
+    <div class="side-title">
+      <span>歌单</span>
+      <button class="mini" id="newPlaylist" title="新建歌单">＋</button>
+    </div>
+    <div id="playlistList" class="playlist-list"></div>
+    <div class="storage">
+      <div class="storage-bar"><i id="quotaBar"></i></div>
+      <span class="muted" id="quotaText">—</span>
+    </div>
+  </aside>
+
+  <main class="content">
+    <div class="content-head">
+      <h2 id="viewTitle">全部音乐</h2>
+      <span class="muted" id="viewCount"></span>
+    </div>
+    <div id="dropzone" class="dropzone">
+      把音乐文件拖到这里，或 <button class="link" id="pickBtn">选择文件</button>
+      <small>支持 mp3 / flac / m4a / aac / ogg / opus / wav / ape / wv</small>
+    </div>
+    <div id="trackList" class="track-list"></div>
+    <div id="empty" class="empty hidden">
+      <div class="empty-ico">♫</div>
+      <p>这里还没有音乐</p>
+      <small class="muted">上传后即可在任意设备登录收听</small>
+    </div>
+  </main>
+
+  <footer class="player">
+    <div class="now">
+      <div class="cover" id="cover">♪</div>
+      <div class="now-text">
+        <strong id="nowTitle">未在播放</strong>
+        <span class="muted" id="nowArtist"></span>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="icon-btn" id="prevBtn" title="上一首">⏮</button>
+      <button class="play-btn" id="playBtn" title="播放/暂停">▶</button>
+      <button class="icon-btn" id="nextBtn" title="下一首">⏭</button>
+    </div>
+    <div class="progress">
+      <span id="curTime">0:00</span>
+      <input id="seek" type="range" min="0" max="1000" value="0" step="1">
+      <span id="durTime">0:00</span>
+      <input id="volume" type="range" min="0" max="100" value="100" title="音量">
+    </div>
+  </footer>
+</div>
+
+<!-- ---------------------------------------------------------------- admin -->
+<section id="adminPage" class="admin-page hidden">
+  <div class="admin-inner">
+    <header class="admin-head">
+      <div>
+        <h2>站点管理</h2>
+        <p class="muted" id="adminSub">加载中…</p>
+      </div>
+      <div class="admin-tools">
+        <button class="btn ghost" id="adminRefresh">刷新</button>
+        <button class="btn ghost" id="adminBack">返回音乐库</button>
+      </div>
+    </header>
+
+    <div class="stat-row" id="adminStats"></div>
+
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>账号</th>
+            <th>用量</th>
+            <th>曲目</th>
+            <th>状态</th>
+            <th>注册时间</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="adminUsers"></tbody>
+      </table>
+    </div>
+
+    <h3 class="admin-sub-title">最近操作</h3>
+    <div class="audit-list" id="adminAudit"></div>
+  </div>
+</section>
+
+<!-- ---------------------------------------------------------------- upload -->
+<div id="uploadPanel" class="upload-panel hidden">
+  <div class="up-head"><strong>正在上传</strong><span id="upCount" class="muted"></span></div>
+  <div id="upList"></div>
+</div>
+
+<!-- ---------------------------------------------------------------- modal -->
+<div id="modal" class="modal hidden">
+  <div class="modal-card">
+    <h3 id="modalTitle">标题</h3>
+    <div id="modalBody"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="modalCancel">取消</button>
+      <button class="btn primary" id="modalOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<input id="filePicker" type="file" multiple accept="audio/*,.flac,.ape,.wv,.m4a,.opus" class="hidden">
+<audio id="audio" preload="metadata"></audio>
+<div id="toasts" class="toasts"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

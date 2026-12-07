@@ -1,0 +1,35 @@
+[Unit]
+Description=Melody Cloud API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=melody
+Group=melody
+WorkingDirectory=/opt/melody-cloud
+EnvironmentFile=/etc/melody-cloud.env
+ExecStart=/opt/melody-cloud/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1 --no-server-header --log-level warning
+Restart=always
+RestartSec=3
+LimitNOFILE=8192
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/melody-cloud/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

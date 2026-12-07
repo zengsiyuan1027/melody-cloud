@@ -1,0 +1,76 @@
+#!/opt/melody-cloud/venv/bin/python
+import os, sys, time
+sys.path.insert(0, "/opt/melody-cloud")
+from app import config, db, security
+
+def rows(sql, args=()):
+    with db.cursor() as c:
+        c.execute(sql, args)
+        return c.fetchall()
+
+def main():
+    db.init()
+    if len(sys.argv) < 2:
+        print("用法: mcadmin users|passwd|disable|enable|quota|rm|stats|mode [参数]")
+        return 1
+    cmd = sys.argv[1]
+    if cmd == "users":
+        for r in rows("SELECT id, username, used_bytes, quota_bytes, disabled, created_at FROM users ORDER BY id"):
+            gb = r["used_bytes"] / 1073741824.0
+            qgb = r["quota_bytes"] / 1073741824.0
+            print("{:>3}  {:<24} {:>6.2f}/{:>5.1f} GiB  {}{}".format(
+                r["id"], r["username"], gb, qgb,
+                "disabled " if r["disabled"] else "",
+                time.strftime("%Y-%m-%d", time.localtime(r["created_at"]))))
+        return 0
+    if cmd == "passwd":
+        name, pwd = sys.argv[2], sys.argv[3]
+        p = security.password_problem(pwd)
+        if p:
+            print(p); return 2
+        with db.cursor(write=True) as c:
+            c.execute("UPDATE users SET pass_hash=? WHERE username_lc=?", (security.hash_password(pwd), name.lower()))
+            c.execute("DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE username_lc=?)", (name.lower(),))
+        print("密码已重置，所有会话已失效"); return 0
+    if cmd in ("disable", "enable"):
+        with db.cursor(write=True) as c:
+            c.execute("UPDATE users SET disabled=? WHERE username_lc=?", (1 if cmd == "disable" else 0, sys.argv[2].lower()))
+            if cmd == "disable":
+                c.execute("DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE username_lc=?)", (sys.argv[2].lower(),))
+        print("ok"); return 0
+    if cmd == "quota":
+        gb = float(sys.argv[3])
+        with db.cursor(write=True) as c:
+            c.execute("UPDATE users SET quota_bytes=? WHERE username_lc=?", (int(gb * 1073741824), sys.argv[2].lower()))
+        print("ok"); return 0
+    if cmd == "rm":
+        name = sys.argv[2].lower()
+        with db.cursor(write=True) as c:
+            c.execute("SELECT id FROM users WHERE username_lc=?", (name,))
+            r = c.fetchone()
+            if not r:
+                print("用户不存在"); return 1
+            c.execute("SELECT id, ext FROM tracks WHERE user_id=?", (r["id"],))
+            for t in c.fetchall():
+                try:
+                    os.unlink(os.path.join(config.FILES_DIR, "{}.{}".format(t["id"], t["ext"])))
+                except OSError:
+                    pass
+            c.execute("DELETE FROM users WHERE id=?", (r["id"],))
+        print("已删除"); return 0
+    if cmd == "stats":
+        for label, sql in (("用户", "SELECT COUNT(*) n FROM users"),
+                           ("歌曲", "SELECT COUNT(*) n FROM tracks"),
+                           ("歌单", "SELECT COUNT(*) n FROM playlists"),
+                           ("会话", "SELECT COUNT(*) n FROM sessions WHERE expires_at > strftime('%s','now')")):
+            print(label, rows(sql)[0]["n"])
+        return 0
+    if cmd == "mode":
+        mode = sys.argv[2]
+        if mode not in ("open", "invite", "closed"):
+            print("open|invite|closed"); return 2
+        print("请编辑 /etc/melody-cloud.env 的 MC_REGISTER_MODE 后 systemctl restart melody-cloud")
+        return 0
+    print("未知命令"); return 1
+
+sys.exit(main())
