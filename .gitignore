@@ -6,7 +6,11 @@ __pycache__/
 venv/
 
 # Runtime data — never commit
-data/
+# Anchored to the repo root and the server dir on purpose: the Android patch
+# layer has a real source package called `data`, which must stay tracked.
+/data/
+/server/data/
+/.ci/
 *.db
 *.db-wal
 *.db-shm
