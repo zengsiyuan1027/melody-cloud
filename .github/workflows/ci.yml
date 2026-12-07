@@ -1,0 +1,65 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r server/requirements.txt
+
+      - name: Byte-compile
+        run: |
+          python -m py_compile server/app/*.py \
+            server/scripts/publish_release.py server/bin/mcadmin
+
+      - name: Boot and smoke test
+        run: |
+          mkdir -p .ci
+          cp -r server/app .ci/app
+          cd .ci
+          MC_BASE="$PWD" python -m uvicorn app.main:app \
+            --host 127.0.0.1 --port 8099 --log-level warning &
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8099/api/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8099/api/health
+
+      - name: Register, upload and dedupe
+        run: |
+          BASE=http://127.0.0.1:8099
+          TOKEN=$(curl -fsS -X POST "$BASE/api/auth/register" \
+            -H 'Content-Type: application/json' \
+            -d '{"username":"ci_user","password":"CiPassword123"}' \
+            | python -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+          printf 'ID3\003\000\000\000\000\000\000' > /tmp/t.mp3
+          head -c 2048 /dev/urandom >> /tmp/t.mp3
+          A=$(curl -fsS -X POST "$BASE/api/tracks" -H "Authorization: Bearer $TOKEN" \
+            -F "file=@/tmp/t.mp3" -F "title=t" -F "source=library")
+          B=$(curl -fsS -X POST "$BASE/api/tracks" -H "Authorization: Bearer $TOKEN" \
+            -F "file=@/tmp/t.mp3" -F "title=t" -F "source=library")
+          echo "$A" | grep -q '"duplicate":false'
+          echo "$B" | grep -q '"duplicate":true'
+          echo "upload + dedupe ok"
+
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bash syntax
+        run: |
+          bash -n android/build/make.sh
+          bash -n android/build/release.sh
+          bash -n server/bin/backup.sh
+          echo "shell ok"
