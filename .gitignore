@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Runtime data — never commit
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.pem
+card_key.pem
+
+# Secrets
+.env
+/etc/melody-cloud.env
+jks/
+*.jks
+*.keystore
+*.p12
+
+# Android build artifacts
+base14/
+tools/
+build/classes/
+build/dex5/
+build/*.apk
+build/classes5.dex
+dist/
+srcs.txt
+
+# Misc
+.DS_Store
+*.log
+*.bak
+*.bak-*
+*.orig
