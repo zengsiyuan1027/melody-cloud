@@ -141,6 +141,70 @@ function originOf(value) {
   return /^https?:\/\/[^\s/]+/i.test(trimmed) ? trimmed : '';
 }
 
+// Streams the installer to disk while hashing it. Buffering a 65 MB setup in
+// memory works, but it doubles on the way out and leaves no partial file to
+// resume from; on a slow uplink the old version also looked frozen.
+function downloadTo(url, dest, onProgress, depth) {
+  depth = depth || 0;
+  return new Promise((resolve, reject) => {
+    const mod = /^https:/i.test(url) ? https : http;
+    const req = mod.get(url, {
+      timeout: 60000,
+      headers: { 'User-Agent': 'Melody-Desktop/' + app.getVersion() }
+    }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        if (depth >= 3) { reject(new Error('too many redirects')); return; }
+        resolve(downloadTo(new URL(res.headers.location, url).toString(),
+          dest, onProgress, depth + 1));
+        return;
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error('HTTP ' + res.statusCode));
+        return;
+      }
+      const total = parseInt(res.headers['content-length'] || '0', 10);
+      const hash = crypto.createHash('sha256');
+      const out = fs.createWriteStream(dest);
+      let received = 0;
+      let mark = Date.now();
+      let markBytes = 0;
+      let speed = 0;
+      let done = false;
+      const fail = (err) => {
+        if (done) return;
+        done = true;
+        out.destroy();
+        try { fs.unlinkSync(dest); } catch (_) {}
+        reject(err);
+      };
+      res.on('data', (chunk) => {
+        received += chunk.length;
+        hash.update(chunk);
+        const now = Date.now();
+        if (now - mark >= 500) {
+          speed = Math.round((received - markBytes) * 1000 / (now - mark));
+          mark = now;
+          markBytes = received;
+          if (onProgress) onProgress(received, total, speed);
+        }
+      });
+      res.on('error', fail);
+      out.on('error', fail);
+      out.on('finish', () => {
+        if (done) return;
+        done = true;
+        if (onProgress) onProgress(received, total, speed);
+        resolve({ size: received, sha256: hash.digest('hex'), total });
+      });
+      res.pipe(out);
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+
 // Set only after a download that passed the size and hash checks. Running an
 // arbitrary path handed over by the renderer would turn this into a launcher.
 let pendingInstaller = '';
@@ -176,29 +240,29 @@ ipcMain.handle('mc:update-download', async (event, origin, latest) => {
   }
   const target = path.join(app.getPath('temp'),
     'Melody-Setup-' + latest.version_name + '.exe');
+  const part = target + '.part';
   try {
-    const buf = await httpGet(base + latest.download_url, (received, total) => {
+    const got = await downloadTo(base + latest.download_url, part, (received, total, speed) => {
       if (win && !win.isDestroyed()) {
         win.webContents.send('mc:update-progress', {
           received,
           total,
+          speed: speed || 0,
           percent: total > 0 ? Math.round(received * 1000 / total) / 10 : 0
         });
       }
     });
-    if (latest.size && buf.length !== latest.size) {
+    if (latest.size && got.size !== latest.size) {
       throw new Error('安装包大小不符');
     }
-    if (latest.sha256) {
-      const digest = crypto.createHash('sha256').update(buf).digest('hex');
-      if (digest.toLowerCase() !== String(latest.sha256).toLowerCase()) {
-        throw new Error('安装包校验失败');
-      }
+    if (latest.sha256 && got.sha256.toLowerCase() !== String(latest.sha256).toLowerCase()) {
+      throw new Error('安装包校验失败');
     }
-    fs.writeFileSync(target, buf);
+    fs.renameSync(part, target);
     pendingInstaller = target;
-    return { ok: true, path: target, size: buf.length };
+    return { ok: true, path: target, size: got.size };
   } catch (e) {
+    try { fs.unlinkSync(part); } catch (_) {}
     return { ok: false, error: String((e && e.message) || e) };
   }
 });

@@ -14,6 +14,7 @@ that was already offered 1.0.0 must still be able to fetch exactly that file.
 import argparse
 import hashlib
 import os
+import pwd
 import shutil
 import sys
 import time
@@ -66,6 +67,14 @@ def main():
     shutil.copyfile(args.installer, tmp)
     os.chmod(tmp, 0o640)
     os.replace(tmp, target)
+    # Published from a root shell, the file would stay root:root 0640 and the
+    # service user could not read it: uvicorn then sends headers and dies on
+    # the first read, which the client sees as a 0-byte download.
+    try:
+        owner = pwd.getpwnam("melody")
+        os.chown(target, owner.pw_uid, owner.pw_gid)
+    except KeyError:
+        pass
 
     db.init()
     with db.cursor(write=True) as c:

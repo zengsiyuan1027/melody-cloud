@@ -72,6 +72,53 @@ rcedit Melody.exe --set-icon ui\icon.ico ^
 - 卸载时询问是否连 `%APPDATA%\Melody` 一起删除，静默卸载（`/S`）不弹窗、
   保留配置。
 
+## 更新是怎么走的
+
+更新是**手动确认**的，不是静默自动安装：客户端只负责发现、下载、校验，装不装
+由用户点。
+
+1. 登录后 2.5 秒，客户端静默请求 `/api/desktop/update?version_code=<当前>`。
+   自建服务器可能离线，失败只记一笔，不打扰界面；
+2. 「设置 → 关于 → 检查更新」可以手动查；顶栏在有新版时出现「新版本 x.y.z」
+   按钮（非阻塞提醒，不弹模态框）；
+3. 点开更新卡片，能看到版本号、包大小、更新说明；点「下载并安装」后，安装包
+   边下边写到 `%TEMP%\Melody-Setup-<ver>.exe`，过程中显示进度和速度；
+4. 下完先比对 `size` 与 `sha256`（服务端发布时登记的值）。大小或哈希不符就删掉
+   临时文件并报错，不会把半个包交给安装器；
+5. 校验通过才启动安装器，客户端随后退出。安装器会 `taskkill` 旧进程、原地覆盖
+   程序文件，`%APPDATA%\Melody` 里的账号和缓存保留，装完可从完成页直接启动；
+6. 安装器启动失败（例如被杀软拦下）时客户端**不退出**，把安装包路径显示出来，
+   让用户手动双击。
+
+版本比较用整数映射：`major*10000 + minor*100 + patch`，1.0.1 即 10001。客户端和
+`publish_desktop.py` 必须用同一套映射，否则会一直提示"有新版本"。
+
+### 发布一个新版本
+
+```bash
+# 1. 改版本号（安装包名、程序内版本都以它为准）
+sed -i 's/"version": "1.0.1"/"version": "1.0.2"/' desktop/package.json
+# 2. 打包
+bash desktop/build.sh
+# 3. 传到服务器并登记
+scp desktop/out/Melody-Setup-1.0.2.exe root@your-host:/tmp/
+ssh root@your-host 'cd /opt/melody-cloud && \
+  ./venv/bin/python3 scripts/publish_desktop.py \
+  /tmp/Melody-Setup-1.0.2.exe 1.0.2 "这一版改了什么"'
+```
+
+`publish_desktop.py` 会算 sha256、把文件放进 `data/desktop/`、把记录写进
+`desktop_releases`，并把归属改成服务运行用户。旧记录不删：已经收到 1.0.1 提示
+的客户端仍然能取到 1.0.1 的文件。
+
+发布后用这两个命令自检：
+
+```bash
+curl -s "https://your-domain/api/desktop/update?version_code=10001"   # update 应为 true
+curl -s -r 0-99 -o /dev/null -w '%{http_code}\n' \
+  "https://your-domain/api/desktop/download/10002"                    # 应返回 206
+```
+
 ## 指向自己的服务器
 
 `ui/app.js` 顶部有一行 Base64 常量：

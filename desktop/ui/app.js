@@ -1013,11 +1013,13 @@ async function checkUpdate(manual) {
   }
   if (!res.update) {
     U.latest = null;
+    S.appVersion = res.current || S.appVersion;
     $('#btnUpdate').hidden = true;
     if (manual) updHint('已是最新版本 ' + res.current);
     return;
   }
   U.latest = res.latest;
+  S.appVersion = res.current || S.appVersion;
   $('#btnUpdate').hidden = false;
   $('#btnUpdate').title = '新版本 ' + res.latest.version_name;
   if (manual) {
@@ -1096,9 +1098,10 @@ if (window.mc && mc.onUpdateProgress) {
     bar.style.width = (p.percent || 0) + '%';
     const st = $('#updStatus');
     if (!st) return;
+    const speed = p.speed > 0 ? ' · ' + fmtSize(p.speed) + '/s' : '';
     st.textContent = p.total
-      ? `正在下载… ${fmtSize(p.received)} / ${fmtSize(p.total)}（${p.percent}%）`
-      : `正在下载… ${fmtSize(p.received)}`;
+      ? `正在下载… ${fmtSize(p.received)} / ${fmtSize(p.total)}（${p.percent}%）${speed}`
+      : `正在下载… ${fmtSize(p.received)}${speed}`;
   });
 }
 
