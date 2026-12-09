@@ -96,6 +96,11 @@
         <button class="search-clear" id="qClear" hidden>×</button>
       </div>
 
+      <button class="btn upd" id="btnUpdate" hidden>
+        <svg viewBox="0 0 24 24" width="17" height="17"><path d="M12 4v10m0 0 4-4m-4 4-4-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 17.5v1A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        新版本
+      </button>
+
       <button class="btn tonal" id="btnUpload">
         <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
         上传
@@ -152,6 +157,26 @@
 
 <!-- 上传浮层 -->
 <div id="uploads" class="uploads" hidden></div>
+<!-- 更新 -->
+<div id="updMask" class="upd-mask" hidden>
+  <div class="upd-card">
+    <div class="upd-head">
+      <div>
+        <h3 id="updTitle">发现新版本</h3>
+        <p class="upd-sub" id="updSub"></p>
+      </div>
+      <button class="icon-btn sm" id="updClose" title="关闭">×</button>
+    </div>
+    <div class="upd-notes" id="updNotes"></div>
+    <div class="upd-bar" id="updBarWrap" hidden><i id="updBar"></i></div>
+    <p class="upd-status" id="updStatus"></p>
+    <div class="upd-actions">
+      <button class="btn text" id="updLater">稍后</button>
+      <button class="btn filled" id="updGo">下载并安装</button>
+    </div>
+  </div>
+</div>
+
 <!-- Toast -->
 <div id="toast" class="toast" hidden></div>
 

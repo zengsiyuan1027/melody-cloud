@@ -215,6 +215,10 @@ async function boot() {
   $('#railAdmin').hidden = !S.user.is_admin;
   $('#avatarText').textContent = (S.user.username || 'M').slice(0, 1).toUpperCase();
   await go('library');
+
+  // Quiet check once the library is up. A self-hosted server may well be
+  // offline; that must never delay or block the UI.
+  setTimeout(() => checkUpdate(false), 2500);
 }
 
 async function refreshMe() {
@@ -985,6 +989,119 @@ async function generateCards() {
   }
 }
 
+/* ═══════════════════════════ 更新 ═══════════════════════════ */
+
+const U = { latest: null, busy: false };
+
+function updHint(text, bad) {
+  const node = $('#updHint');
+  if (!node) return;
+  node.textContent = text;
+  node.style.color = bad ? 'var(--error)' : '';
+}
+
+async function checkUpdate(manual) {
+  if (!window.mc || !mc.checkUpdate) {
+    if (manual) toast('当前环境不支持检查更新', true);
+    return;
+  }
+  if (manual) updHint('正在检查…');
+  const res = await mc.checkUpdate(S.origin);
+  if (!res.ok) {
+    if (manual) updHint('检查失败：' + (res.error || '网络不可用'), true);
+    return;
+  }
+  if (!res.update) {
+    U.latest = null;
+    $('#btnUpdate').hidden = true;
+    if (manual) updHint('已是最新版本 ' + res.current);
+    return;
+  }
+  U.latest = res.latest;
+  $('#btnUpdate').hidden = false;
+  $('#btnUpdate').title = '新版本 ' + res.latest.version_name;
+  if (manual) {
+    updHint('');
+    openUpdate();
+  }
+}
+
+function openUpdate() {
+  const l = U.latest;
+  if (!l) return;
+  $('#updTitle').textContent = '新版本 ' + l.version_name;
+  $('#updSub').textContent = '当前 ' + (S.appVersion || '')
+    + ' · ' + fmtSize(l.size)
+    + (l.mandatory ? ' · 建议尽快更新' : '');
+  $('#updNotes').textContent = l.notes || '这个版本没有写更新说明。';
+  $('#updStatus').textContent = '下载后会打开安装向导，按提示下一步即可，账号和缓存都会保留。';
+  $('#updStatus').className = 'upd-status';
+  $('#updBarWrap').hidden = true;
+  $('#updBar').style.width = '0%';
+  $('#updGo').disabled = false;
+  $('#updGo').textContent = '下载并安装';
+  $('#updMask').hidden = false;
+}
+
+function closeUpdate() {
+  if (U.busy) return;
+  $('#updMask').hidden = true;
+}
+
+async function runUpdate() {
+  if (U.busy || !U.latest) return;
+  U.busy = true;
+  const btn = $('#updGo');
+  const l = U.latest;
+  btn.disabled = true;
+  btn.textContent = '下载中…';
+  $('#updBarWrap').hidden = false;
+  $('#updBar').style.width = '0%';
+  $('#updStatus').className = 'upd-status';
+  $('#updStatus').textContent = '正在下载安装包…';
+
+  const res = await mc.downloadUpdate(S.origin, {
+    version_name: l.version_name,
+    download_url: l.download_url,
+    size: l.size,
+    sha256: l.sha256
+  });
+
+  if (!res.ok) {
+    U.busy = false;
+    $('#updStatus').textContent = '下载失败：' + (res.error || '未知错误');
+    $('#updStatus').className = 'upd-status bad';
+    btn.disabled = false;
+    btn.textContent = '重试';
+    return;
+  }
+
+  $('#updBar').style.width = '100%';
+  $('#updStatus').textContent = '校验通过，正在打开安装向导…';
+  btn.textContent = '正在安装…';
+  const inst = await mc.installUpdate(res.path);
+  if (inst && inst.ok === false) {
+    U.busy = false;
+    $('#updStatus').textContent = '安装包已下载到 ' + res.path + '，请手动双击运行。';
+    $('#updStatus').className = 'upd-status bad';
+    btn.disabled = false;
+    btn.textContent = '重新下载';
+  }
+}
+
+if (window.mc && mc.onUpdateProgress) {
+  mc.onUpdateProgress((p) => {
+    const bar = $('#updBar');
+    if (!bar) return;
+    bar.style.width = (p.percent || 0) + '%';
+    const st = $('#updStatus');
+    if (!st) return;
+    st.textContent = p.total
+      ? `正在下载… ${fmtSize(p.received)} / ${fmtSize(p.total)}（${p.percent}%）`
+      : `正在下载… ${fmtSize(p.received)}`;
+  });
+}
+
 /* ═══════════════════════════ 设置 ═══════════════════════════ */
 
 function renderSettings() {
@@ -1008,8 +1125,12 @@ function renderSettings() {
         <div class="kv"><span>客户端版本</span><b id="appVer">—</b></div>
         <div class="kv"><span>内核</span><b id="appCore">—</b></div>
         <div class="kv"><span>缓存目录</span><b style="font-size:12px;color:var(--on-surface-dim)">%APPDATA%\\Melody</b></div>
+        <div style="margin-top:16px;display:flex;align-items:center;gap:12px">
+          <button class="btn tonal" id="btnCheckUpd">检查更新</button>
+          <span class="hint" id="updHint" style="margin:0"></span>
+        </div>
         <p class="hint" style="margin-top:16px;margin-bottom:0">
-          退出登录不会删除本地缓存的账号密码，下次打开可直接登录。
+          退出登录不会删除本地缓存的账号密码，下次打开可直接登录。安装新版本会覆盖程序文件，账号与缓存保留。
         </p>
       </div>
     </div>`;
@@ -1017,8 +1138,10 @@ function renderSettings() {
   $('#btnOut').onclick = () => {
     if (confirm('退出当前账号？')) signOut(false);
   };
+  $('#btnCheckUpd').onclick = () => checkUpdate(true);
   if (window.mc && mc.info) {
     mc.info().then((i) => {
+      S.appVersion = i.version;
       $('#appVer').textContent = i.version;
       $('#appCore').textContent = `Electron ${i.electron} · Chromium ${i.chrome}`;
     });
@@ -1074,13 +1197,21 @@ function bindGlobal() {
     }
   });
 
+  $('#btnUpdate').onclick = openUpdate;
+  $('#updClose').onclick = closeUpdate;
+  $('#updLater').onclick = closeUpdate;
+  $('#updGo').onclick = runUpdate;
+
   bindPlayer();
 }
 
 /* ═══════════════════════════ 入口 ═══════════════════════════ */
 
 (async function main() {
-  if (window.mc) mc.setToken(S.token);
+  if (window.mc) {
+    mc.setToken(S.token);
+    if (mc.info) mc.info().then((i) => { S.appVersion = i.version; }).catch(() => {});
+  }
   bindGlobal();
   $('#gateVer').textContent = 'Melody Desktop · ' + (navigator.userAgent.includes('Electron') ? 'Electron' : 'Web');
 

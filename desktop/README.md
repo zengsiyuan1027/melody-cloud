@@ -6,7 +6,7 @@ Windows 桌面客户端，与服务端、Android 补丁层共用同一套账号�
 
 目标系统里包含 Windows 7（SP1）。新版 Electron 从 23 开始不再支持 Win7，
 22.3.27 是最后一个能跑在 Win7 上、且仍提供 32 位构建的版本。Win10 / Win11
-的 32 位与 64 位系统都能直接运行。
+的 32 位与 64 位系统都能直接运行同一个安装包。
 
 界面用 HTML + CSS 渲染，启动后是一个独立窗口，不依赖浏览器；媒体请求由主
 进程统一注入 `Authorization` 头，所以 `<audio>` 和 `<a download>` 这种无法
@@ -16,14 +16,15 @@ Windows 桌面客户端，与服务端、Android 补丁层共用同一套账号�
 
 ```
 desktop/
-├── main.js          主进程：窗口、鉴权头注入、保存对话框
+├── main.js          主进程：窗口、鉴权头注入、保存对话框、更新下载
 ├── preload.js       contextBridge 暴露的最小接口
+├── installer.nsi    NSIS 安装脚本（安装、覆盖升级、卸载）
 ├── ui/
 │   ├── index.html   结构
 │   ├── style.css    M3 深色主题
-│   ├── app.js       全部业务逻辑（登录/曲库/播放/上传/卡密/管理）
-│   └── icon.png     窗口图标
-└── build.sh         一键打包成免安装目录
+│   ├── app.js       全部业务逻辑（登录/曲库/播放/上传/卡密/管理/更新）
+│   └── icon.png     窗口图标（打包时由它生成 icon.ico）
+└── build.sh         组装运行时 + 调 makensis 产出安装包
 ```
 
 ## 本地运行
@@ -33,23 +34,43 @@ desktop/
 npx electron@22.3.27 .
 ```
 
-## 打包 Windows 版
+## 打包
 
 ```bash
-bash build.sh            # 产物在 dist/ 下
+bash build.sh                    # build/app + out/Melody-Setup-<version>.exe
+SKIP_INSTALLER=1 bash build.sh   # 只要免安装目录
 ```
 
-脚本会从 npmmirror 下载 `electron-v22.3.27-win32-ia32.zip`，解压后把本目录
-的 `package.json / main.js / preload.js / ui` 放进 `resources/app`，并把
-`electron.exe` 改名为 `Melody.exe`。
+脚本做三件事：
 
-想换掉 exe 的图标和版本信息，在 Windows 上执行：
+1. 下载 `electron-v22.3.27-win32-ia32.zip`（默认走 npmmirror 镜像），解压到
+   `build/app`，把 `electron.exe` 改名为 `Melody.exe`；
+2. 把 `package.json / main.js / preload.js / ui` 放进 `build/app/resources/app`；
+3. 调 `makensis` 生成 `out/Melody-Setup-<version>.exe`。
+
+`makensis` 来自 `apt install nsis`（Linux）或 [nsis.sourceforge.io](https://nsis.sourceforge.io)。
+没有它时脚本只产出免安装目录，不会报错。
+
+想换掉 exe 的图标和版本信息（NSIS 安装包本身已经带图标和版本资源），在
+Windows 上用 rcedit：
 
 ```bat
 rcedit Melody.exe --set-icon ui\icon.ico ^
   --set-version-string ProductName "Melody" ^
   --set-file-version "1.0.0.0"
 ```
+
+## 安装包做了什么
+
+- 装到 `%ProgramFiles%\Melody`（32 位系统为 `Program Files`，64 位为
+  `Program Files (x86)`），需要一次 UAC 确认；
+- 创建开始菜单与桌面快捷方式，注册到「应用和功能」，卸载信息写在
+  `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Melody`；
+- **覆盖安装**：安装前先 `taskkill /IM Melody.exe`，再原地替换文件，版本号
+  与安装路径都会被继承；用户配置在 `%APPDATA%\Melody`，不在安装目录里，所以
+  升级不会丢登录状态；
+- 卸载时询问是否连 `%APPDATA%\Melody` 一起删除，静默卸载（`/S`）不弹窗、
+  保留配置。
 
 ## 指向自己的服务器
 
@@ -68,9 +89,48 @@ printf 'https://your.domain' | base64
 把结果替换进去即可。登录页的「服务器」输入框也能临时改，改过之后会存在
 `localStorage`，下次启动直接生效。
 
+## 更新
+
+客户端**不静默升级**：只检查、提示，下载和安装都由用户点出来。
+
+1. 登录后 2.5 秒，主进程请求 `GET /api/desktop/update?version_code=<当前版本>`；
+   网络不通就静默放弃，不打扰用户。
+2. 版本号按 `major*10000 + minor*100 + patch` 映射成整数（1.0.1 → 10001），
+   服务端只比较整数。**这个映射不能改**，改了所有已安装的客户端都会以为
+   自己极旧。
+3. 有新版本时顶栏出现「新版本」按钮；点开是版本号、大小、更新说明。
+4. 点「下载并安装」→ 下载到 `%TEMP%\Melody-Setup-<ver>.exe` → 校验大小与
+   sha256 → 启动 NSIS 安装向导，当前进程退出。安装向导里用户自己点「下一步」。
+5. 校验失败或安装程序起不来时，应用保持运行并在弹层里显示原因和文件路径。
+
+「设置 → 关于 → 检查更新」是手动入口，结果直接显示在按钮旁边。
+
+## 发布一个新版本
+
+```bash
+# 1. 改版本号
+#    desktop/package.json 的 "version"，例如 1.0.1
+# 2. 打包
+bash build.sh
+# 3. 传到服务器
+scp out/Melody-Setup-1.0.1.exe root@your-server:/tmp/
+# 4. 登记（服务端）
+cd /opt/melody-cloud
+./venv/bin/python3 scripts/publish_desktop.py \
+    /tmp/Melody-Setup-1.0.1.exe 1.0.1 "这一版改了什么"
+```
+
+第 4 步会把安装包移到 `data/desktop/`、写入大小与 sha256，并让它成为
+`/api/desktop/update` 返回的最新版本。旧版本记录保留，正在升级途中的客户端
+仍能拿到自己那一份。加 `--mandatory` 会标记为建议尽快更新。
+
+下载走 `/api/desktop/download/{version_code}`，与 APK 共用限流实现但**按平台
+独立计数**：同一台机器下手机包和电脑包互不占用额度。
+
 ## 已知边界
 
 - 上传并发为 1，进度按单个文件显示；拖拽多个文件会排队。
 - 播放队列就是当前列表顺序，切换筛选条件后队列会重建。
 - 字幕（CC）只在服务端对视频开放，音频文件没有字幕入口。
 - 不读取本地曲库，所有内容都在云端；这是与手机端的唯一功能差异。
+- 自动更新需要服务端可达；离线时只能手动安装新包。
