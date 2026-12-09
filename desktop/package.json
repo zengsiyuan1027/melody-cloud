@@ -1,0 +1,9 @@
+{
+  "name": "melody-desktop",
+  "version": "1.0.0",
+  "description": "Melody Cloud desktop client",
+  "main": "main.js",
+  "author": "zengsiyuan",
+  "license": "MIT",
+  "private": true
+}

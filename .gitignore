@@ -42,3 +42,6 @@ srcs.txt
 *.bak
 *.bak-*
 *.orig
+
+# Desktop build output
+desktop/dist/
