@@ -181,11 +181,38 @@ ssh root@your-server "/opt/melody-cloud/venv/bin/python \
 
 参数依次是：APK、versionCode、versionName、更新说明文件、是否强制更新、最低支持版本、是否隐藏（隐藏 = 可下载但不进更新源）。
 
+### Windows 桌面端
+
+安装包由 NSIS 生成，版本线与 APK 完全独立：
+
+```bash
+cd desktop
+# 先改 package.json 的 "version"，例如 1.0.1
+bash build.sh                       # -> out/Melody-Setup-1.0.1.exe
+
+scp out/Melody-Setup-1.0.1.exe root@your-server:/tmp/
+ssh root@your-server "cd /opt/melody-cloud && \
+  ./venv/bin/python3 scripts/publish_desktop.py \
+  /tmp/Melody-Setup-1.0.1.exe 1.0.1 '这一版改了什么'"
+```
+
+`publish_desktop.py` 把文件移进 `data/desktop/`、记录大小与 sha256、让它成为
+`/api/desktop/update` 的最新版本。注意：
+
+- 目录和文件属主是 `melody:melody`，脚本以 root 跑完要 `chown -R melody:melody data/desktop`；
+- 版本号必须和客户端 `package.json` 一致，服务端只存 `version_code`（`major*10000+minor*100+patch`）；
+- 旧版本记录与文件都保留，升级途中的客户端仍能取到被自己拿到的那一份。
+
+客户端更新是「提示 + 用户确认」：启动 2.5 秒后查一次，顶栏出现「新版本」，
+点开下载、校验 sha256、拉起安装向导；不做静默安装。
+
 浏览器下载入口：
 
-- `https://${MUSIC_DOMAIN}/download` — 落地页，自动开始下载
-- `/api/app/download/latest` — 302 到最新版
-- `/api/app/download/info` — 版本、大小、sha256、剩余次数（只读，不计数）
+- `https://${MUSIC_DOMAIN}/download` — 落地页，Android 与 Windows 两张卡片，点按钮开始下载
+- `/api/app/download/latest`、`/api/desktop/download/latest` — 302 到各自最新版
+- `/api/app/download/info`、`/api/desktop/download/info` — 版本、大小、sha256、剩余次数（只读，不计数）
+
+下载限额按 IP、按平台独立计算：默认 8 次/小时、24 次/天。
 
 ## 10. 备份
 

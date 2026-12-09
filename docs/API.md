@@ -203,7 +203,34 @@ curl -s https://music.example.com/api/admin/cards \
             "download_url": "/api/app/download/59"}}
 ```
 
-下载限流按 IP 计算（默认 8 次/小时、24 次/天），`Range` 请求只在第一次计一次数；超过后返回 `429` 并带 `retry_after` 秒数。
+下载限流按 IP 计算（默认 8 次/小时、24 次/天），`Range` 请求只在第一次计一次数；超过后返回 `429` 并带 `retry_after` 秒数。计数按 `platform` 分开：安卓包和 Windows 包各算各的。
+
+同一地址在 2 分钟窗口内重复请求同一个 `version_code` 只记一次，避免播放器/下载器分段请求被算成多次。
+
+## 桌面客户端 `/api/desktop`
+
+Windows 客户端有独立的版本线，`version_code` 与 APK 无关：客户端按
+`major*10000 + minor*100 + patch` 把 semver 映射成整数（1.0.1 → 10001），
+服务端只比较这个整数。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/desktop/update?version_code=` | 检查桌面版更新，公开 |
+| GET | `/api/desktop/download/info` | 版本、大小、sha256、本机剩余次数（不计数） |
+| GET | `/api/desktop/download/latest` | 302 到最新安装包；限流时跳 `/download/?win_wait=N` |
+| GET | `/api/desktop/download/{version_code}` | 下载 `Melody-Setup-<ver>.exe`，按 IP 计数 |
+
+```json
+{"update": true, "current": 10000,
+ "latest": {"version_code": 10001, "version_name": "1.0.1",
+            "size": 65942846, "sha256": "9e9c...",
+            "notes": "…", "mandatory": false,
+            "download_url": "/api/desktop/download/10001"}}
+```
+
+安装包由 `server/scripts/publish_desktop.py` 登记，文件落在
+`data/desktop/Melody-Setup-<version>.exe`。旧版本记录保留，升级途中的客户端
+仍能取到被自己拿到的那一份。
 
 ## 其它
 

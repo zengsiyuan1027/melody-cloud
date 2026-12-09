@@ -45,3 +45,5 @@ srcs.txt
 
 # Desktop build output
 desktop/dist/
+desktop/build/
+desktop/out/
