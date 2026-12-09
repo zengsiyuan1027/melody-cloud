@@ -1172,12 +1172,13 @@ def unlimited_ip(c, ip):
 BURST_WINDOW = 180
 
 
-def take_download(ip, version_code):
+def take_download(ip, version_code, platform="android"):
     """Counts one download for this IP or refuses it.
 
     Returns (allowed, retry_after_seconds, left_this_hour, left_today).
     The counters live in SQLite so a service restart cannot be used to reset
-    the daily cap.
+    the daily cap. Counters are per platform: installing the phone build and
+    the PC build on the same network are two separate products.
     """
     now = int(time.time())
     hour_ago = now - 3600
@@ -1189,39 +1190,42 @@ def take_download(ip, version_code):
         # Two days of history is enough for a 24 h window plus clock slack.
         c.execute("DELETE FROM update_downloads WHERE ts < ?", (day_ago - 3600,))
         hour = c.execute(
-            "SELECT COUNT(*) FROM update_downloads WHERE ip=? AND ts>?",
-            (ip, hour_ago)).fetchone()[0]
+            "SELECT COUNT(*) FROM update_downloads WHERE ip=? AND platform=? AND ts>?",
+            (ip, platform, hour_ago)).fetchone()[0]
         day = c.execute(
-            "SELECT COUNT(*) FROM update_downloads WHERE ip=? AND ts>?",
-            (ip, day_ago)).fetchone()[0]
+            "SELECT COUNT(*) FROM update_downloads WHERE ip=? AND platform=? AND ts>?",
+            (ip, platform, day_ago)).fetchone()[0]
         # One install costs one unit of quota, not one per socket. A client
         # that splits the APK into ranges opens them within a few hundred
         # milliseconds, so a short window collapses the burst back into a
         # single download while repeated taps still count separately.
         recent = c.execute(
-            "SELECT 1 FROM update_downloads WHERE ip=? AND version_code=? AND ts>?",
-            (ip, version_code, now - BURST_WINDOW)).fetchone()
+            "SELECT 1 FROM update_downloads WHERE ip=? AND platform=? "
+            "AND version_code=? AND ts>?",
+            (ip, platform, version_code, now - BURST_WINDOW)).fetchone()
         if recent is not None:
             return (True, 0, max(0, config.UPDATE_HOURLY - hour),
                     max(0, config.UPDATE_DAILY - day))
         if hour >= config.UPDATE_HOURLY or day >= config.UPDATE_DAILY:
             if hour >= config.UPDATE_HOURLY:
                 oldest = c.execute(
-                    "SELECT MIN(ts) FROM update_downloads WHERE ip=? AND ts>?",
-                    (ip, hour_ago)).fetchone()[0] or now
+                    "SELECT MIN(ts) FROM update_downloads "
+                    "WHERE ip=? AND platform=? AND ts>?",
+                    (ip, platform, hour_ago)).fetchone()[0] or now
                 wait = max(1, oldest + 3600 - now)
             else:
                 oldest = c.execute(
-                    "SELECT MIN(ts) FROM update_downloads WHERE ip=? AND ts>?",
-                    (ip, day_ago)).fetchone()[0] or now
+                    "SELECT MIN(ts) FROM update_downloads "
+                    "WHERE ip=? AND platform=? AND ts>?",
+                    (ip, platform, day_ago)).fetchone()[0] or now
                 wait = max(1, oldest + 86400 - now)
             return False, wait, 0, 0
-        c.execute("INSERT INTO update_downloads(ip, version_code, ts) VALUES(?,?,?)",
-                  (ip, version_code, now))
+        c.execute("INSERT INTO update_downloads(ip, platform, version_code, ts) "
+                  "VALUES(?,?,?,?)", (ip, platform, version_code, now))
         return True, 0, config.UPDATE_HOURLY - hour - 1, config.UPDATE_DAILY - day - 1
 
 
-def peek_download(ip):
+def peek_download(ip, platform="android"):
     """Read-only view of the same counters take_download() maintains.
 
     Same return shape, but nothing is recorded. The download page and the
@@ -1235,28 +1239,30 @@ def peek_download(ip):
         if unlimited_ip(c, ip):
             return True, 0, -1, -1
         hour = c.execute(
-            "SELECT COUNT(*) FROM update_downloads WHERE ip=? AND ts>?",
-            (ip, hour_ago)).fetchone()[0]
+            "SELECT COUNT(*) FROM update_downloads WHERE ip=? AND platform=? AND ts>?",
+            (ip, platform, hour_ago)).fetchone()[0]
         day = c.execute(
-            "SELECT COUNT(*) FROM update_downloads WHERE ip=? AND ts>?",
-            (ip, day_ago)).fetchone()[0]
+            "SELECT COUNT(*) FROM update_downloads WHERE ip=? AND platform=? AND ts>?",
+            (ip, platform, day_ago)).fetchone()[0]
         # Any transfer in the burst window means the next request would be
         # folded into the same unit of quota, so it cannot be refused.
         recent = c.execute(
-            "SELECT 1 FROM update_downloads WHERE ip=? AND ts>?",
-            (ip, now - BURST_WINDOW)).fetchone()
+            "SELECT 1 FROM update_downloads WHERE ip=? AND platform=? AND ts>?",
+            (ip, platform, now - BURST_WINDOW)).fetchone()
         if recent is not None:
             return (True, 0, max(0, config.UPDATE_HOURLY - hour),
                     max(0, config.UPDATE_DAILY - day))
         if hour >= config.UPDATE_HOURLY or day >= config.UPDATE_DAILY:
             if hour >= config.UPDATE_HOURLY:
                 oldest = c.execute(
-                    "SELECT MIN(ts) FROM update_downloads WHERE ip=? AND ts>?",
-                    (ip, hour_ago)).fetchone()[0] or now
+                    "SELECT MIN(ts) FROM update_downloads "
+                    "WHERE ip=? AND platform=? AND ts>?",
+                    (ip, platform, hour_ago)).fetchone()[0] or now
             else:
                 oldest = c.execute(
-                    "SELECT MIN(ts) FROM update_downloads WHERE ip=? AND ts>?",
-                    (ip, day_ago)).fetchone()[0] or now
+                    "SELECT MIN(ts) FROM update_downloads "
+                    "WHERE ip=? AND platform=? AND ts>?",
+                    (ip, platform, day_ago)).fetchone()[0] or now
             window = 3600 if hour >= config.UPDATE_HOURLY else 86400
             return False, max(1, oldest + window - now), 0, 0
         return (True, 0, config.UPDATE_HOURLY - hour, config.UPDATE_DAILY - day)
@@ -1367,6 +1373,136 @@ def app_download(version_code: int, request: Request):
     response = serve_file(path, "application/vnd.android.package-archive",
                           request,
                           download_name="Melody-{}.apk".format(row["version_name"]))
+    response.headers["X-RateLimit-Limit"] = str(config.UPDATE_HOURLY)
+    if left_hour < 0:
+        response.headers["X-RateLimit-Remaining"] = "unlimited"
+    else:
+        response.headers["X-RateLimit-Remaining"] = str(min(left_hour, left_day))
+    response.headers["X-RateLimit-Reset"] = str(wait or 3600)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+# --------------------------------------------------------- desktop client
+#
+# The Windows build versions itself: its version code has nothing to do with
+# the APK's, and the two products ship on their own schedule. Rather than
+# pretending they are the same feed with a flag, the desktop line gets its own
+# table and its own endpoints. The download counters are still the same table,
+# split by the platform column, so one address cannot dodge the cap by
+# switching from one product to the other.
+
+def desktop_release_json(row, current=None):
+    return {
+        "version_code": row["version_code"],
+        "version_name": row["version_name"],
+        "size": row["size"],
+        "sha256": row["sha256"],
+        "notes": row["notes"] or "",
+        "mandatory": bool(row["mandatory"]),
+        "published_at": row["created_at"],
+        "download_url": "/api/desktop/download/{}".format(row["version_code"]),
+        "update": current is None or current < row["version_code"],
+        "force": bool(row["mandatory"]),
+    }
+
+
+@app.get("/api/desktop/update")
+def desktop_update(request: Request, version_code: int = 0):
+    """Latest Windows build. Public, like the APK check: an expired session
+    must never be the reason a client cannot update."""
+    if not update_meta_ip.hit(client_ip(request)):
+        return err(429, "检查更新过于频繁，请稍后再试", "rate")
+    with db.cursor() as c:
+        row = c.execute(
+            "SELECT * FROM desktop_releases ORDER BY version_code DESC LIMIT 1"
+        ).fetchone()
+    if not row:
+        return {"update": False, "latest": None, "current": version_code}
+    return {"update": version_code < row["version_code"],
+            "current": version_code,
+            "latest": desktop_release_json(row, version_code)}
+
+
+@app.get("/api/desktop/download/info")
+def desktop_download_info(request: Request):
+    """Build info plus this address's remaining desktop allowance. Read-only:
+    the page can describe the cap before a transfer is started."""
+    ip = client_ip(request)
+    if not update_meta_ip.hit(ip):
+        return err(429, "请求过于频繁，请稍后再试", "rate")
+    with db.cursor() as c:
+        row = c.execute(
+            "SELECT * FROM desktop_releases ORDER BY version_code DESC LIMIT 1"
+        ).fetchone()
+    if row is None:
+        return {"latest": None, "allowed": False, "retry_after": 0,
+                "remaining_hour": 0, "remaining_day": 0,
+                "limit_hour": config.UPDATE_HOURLY,
+                "limit_day": config.UPDATE_DAILY, "unlimited": False}
+    allowed, wait, left_hour, left_day = peek_download(ip, "desktop")
+    return {
+        "latest": {
+            "version_code": row["version_code"],
+            "version_name": row["version_name"],
+            "size": row["size"],
+            "sha256": row["sha256"],
+            "notes": row["notes"] or "",
+            "published_at": row["created_at"],
+            "download_url": "/api/desktop/download/{}".format(row["version_code"]),
+        },
+        "allowed": allowed,
+        "retry_after": wait,
+        "remaining_hour": left_hour,
+        "remaining_day": left_day,
+        "limit_hour": config.UPDATE_HOURLY,
+        "limit_day": config.UPDATE_DAILY,
+        "unlimited": left_hour < 0,
+    }
+
+
+@app.get("/api/desktop/download/latest")
+def desktop_download_latest(request: Request):
+    with db.cursor() as c:
+        row = c.execute(
+            "SELECT version_code FROM desktop_releases "
+            "ORDER BY version_code DESC LIMIT 1").fetchone()
+    if row is None:
+        return err(404, "还没有发布 Windows 版本", "not_found")
+    allowed, wait, _, _ = peek_download(client_ip(request), "desktop")
+    if not allowed:
+        return RedirectResponse("/download/?win_wait={}".format(wait),
+                                status_code=302)
+    return RedirectResponse(
+        "/api/desktop/download/{}".format(row["version_code"]), status_code=302)
+
+
+@app.get("/api/desktop/download/{version_code}")
+def desktop_download(version_code: int, request: Request):
+    with db.cursor() as c:
+        row = c.execute("SELECT * FROM desktop_releases WHERE version_code=?",
+                        (version_code,)).fetchone()
+    if row is None:
+        return err(404, "没有这个版本", "not_found")
+    path = os.path.join(config.DESKTOP_DIR,
+                        "Melody-Setup-{}.exe".format(row["version_name"]))
+    if not os.path.isfile(path):
+        return err(404, "安装包已下架", "gone")
+
+    ip = client_ip(request)
+    allowed, wait, left_hour, left_day = take_download(ip, version_code, "desktop")
+    if not allowed:
+        if wait >= 3600:
+            hint = "{} 小时".format((wait + 3599) // 3600)
+        else:
+            hint = "{} 分钟".format(max(1, wait // 60))
+        response = err(429, "下载次数已达上限，请 {}后再试".format(hint), "rate")
+        response.headers["Retry-After"] = str(wait)
+        return response
+
+    response = serve_file(path, "application/octet-stream", request,
+                          download_name="Melody-Setup-{}.exe".format(
+                              row["version_name"]))
     response.headers["X-RateLimit-Limit"] = str(config.UPDATE_HOURLY)
     if left_hour < 0:
         response.headers["X-RateLimit-Remaining"] = "unlimited"

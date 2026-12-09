@@ -1,24 +1,8 @@
 (function () {
-  var info = null;
-  var timer = null;
-  var started = false;
-  var elVer = document.getElementById('ver');
-  var elTag = document.getElementById('tag');
-  var elMeta = document.getElementById('meta');
-  var elStatus = document.getElementById('status');
-  var elQuota = document.getElementById('quota');
-  var elHash = document.getElementById('hash');
-  var elBtn = document.getElementById('dl');
-  var elBar = document.getElementById('bar');
-  var elNotes = document.getElementById('notes');
-  var elNotesBox = document.getElementById('notesBox');
-  var elWx = document.getElementById('wx');
-
   var params = new URLSearchParams(location.search);
-  var waitParam = parseInt(params.get('wait') || '0', 10) || 0;
 
   if (/MicroMessenger/i.test(navigator.userAgent)) {
-    elWx.style.display = 'block';
+    document.getElementById('wx').style.display = 'block';
   }
 
   function size(n) {
@@ -34,123 +18,150 @@
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
 
-  function say(text, kind) {
-    elStatus.textContent = text;
-    elStatus.className = 'status' + (kind ? ' ' + kind : '');
-  }
+  /* One card per platform. They share the look and the countdown, but each
+     hits its own info endpoint and its own per-IP allowance: downloading the
+     APK must not eat into the Windows quota. */
+  function card(cfg) {
+    var el = {
+      ver: document.getElementById(cfg.p + '_ver'),
+      meta: document.getElementById(cfg.p + '_meta'),
+      status: document.getElementById(cfg.p + '_status'),
+      quota: document.getElementById(cfg.p + '_quota'),
+      hash: document.getElementById(cfg.p + '_hash'),
+      btn: document.getElementById(cfg.p + '_dl'),
+      bar: document.getElementById(cfg.p + '_bar'),
+      notes: document.getElementById(cfg.p + '_notes'),
+      notesBox: document.getElementById(cfg.p + '_notesBox')
+    };
+    var info = null;
+    var timer = null;
+    var waitParam = parseInt(params.get(cfg.waitKey) || '0', 10) || 0;
 
-  function remainText() {
-    if (!info) return '—';
-    if (info.unlimited) return '本机下载不限次数';
-    if (!info.allowed) return '本机今日额度已用完，稍后可再下载';
-    return '本机今日还可下载 ' + info.remaining_day + ' 次 · 本小时剩余 '
-      + info.remaining_hour + ' 次';
-  }
+    function say(text, kind) {
+      el.status.textContent = text;
+      el.status.className = 'status' + (kind ? ' ' + kind : '');
+    }
 
-  function render() {
-    if (!info || !info.latest) {
-      elVer.textContent = '暂无版本';
-      elBtn.disabled = true;
-      say('服务端还没有发布安装包。', 'bad');
-      return;
+    function remainText() {
+      if (!info) return '—';
+      if (info.unlimited) return '本机下载不限次数';
+      if (!info.allowed) return '本机额度已用完，稍后可再下载';
+      return '本机今日还可下载 ' + info.remaining_day + ' 次 · 本小时剩余 '
+        + info.remaining_hour + ' 次';
     }
-    var l = info.latest;
-    elVer.textContent = l.version_name;
-    elTag.hidden = false;
-    elMeta.innerHTML =
-      '<span>版本号 <b>' + l.version_code + '</b></span>' +
-      '<span>大小 <b>' + size(l.size) + '</b></span>' +
-      (l.published_at ? '<span>发布于 <b>' + day(l.published_at) + '</b></span>' : '');
-    if (l.notes) {
-      elNotes.textContent = l.notes;
-      elNotesBox.hidden = false;
-    }
-    if (l.sha256) {
-      var full = l.sha256;
-      var short = full.length > 26 ? full.slice(0, 16) + '…' + full.slice(-8) : full;
-      elHash.innerHTML = 'sha256 <code title="' + full + '">' + short + '</code>';
-    }
-    elQuota.textContent = remainText();
 
-    var blocked = waitParam > 0 || !info.allowed;
-    var left = Math.max(waitParam, info.retry_after || 0);
-    if (blocked) {
-      tick(left);
-      return;
+    function tick(left) {
+      clearInterval(timer);
+      function paint() {
+        if (left <= 0) {
+          clearInterval(timer);
+          say('可以重新下载了。', 'ok');
+          el.btn.disabled = false;
+          el.btn.textContent = '重新下载';
+          el.bar.style.display = 'none';
+          return;
+        }
+        var m = Math.floor(left / 60), s = left % 60;
+        var t = (m > 0 ? m + ' 分 ' : '') + s + ' 秒';
+        say('本机下载次数已达上限，' + t + '后可再下载', 'warn');
+        left -= 1;
+      }
+      el.bar.style.display = 'none';
+      el.btn.disabled = true;
+      el.btn.textContent = '暂时无法下载';
+      paint();
+      timer = setInterval(paint, 1000);
     }
-    elBtn.textContent = '下载 ' + l.version_name;
-    say('即将开始下载…', 'ok');
-    elBar.style.display = 'block';
-    setTimeout(autoStart, 600);
-  }
 
-  function tick(left) {
-    clearInterval(timer);
-    function paint() {
-      if (left <= 0) {
-        clearInterval(timer);
-        say('可以重新下载了。', 'ok');
-        elBtn.disabled = false;
-        elBtn.textContent = '重新下载';
-        elBar.style.display = 'none';
+    function render() {
+      if (!info || !info.latest) {
+        el.ver.textContent = '暂无版本';
+        el.btn.disabled = true;
+        el.btn.textContent = '暂未发布';
+        say(cfg.empty, 'bad');
         return;
       }
-      var m = Math.floor(left / 60), s = left % 60;
-      var t = (m > 0 ? m + ' 分 ' : '') + s + ' 秒';
-      say('本机下载次数已达上限，' + t + '后可再下载', 'warn');
-      left -= 1;
+      var l = info.latest;
+      el.ver.textContent = l.version_name;
+      el.meta.innerHTML =
+        '<span>版本号 <b>' + l.version_code + '</b></span>' +
+        '<span>大小 <b>' + size(l.size) + '</b></span>' +
+        (l.published_at ? '<span>发布于 <b>' + day(l.published_at) + '</b></span>' : '');
+      if (l.notes) {
+        el.notes.textContent = l.notes;
+        el.notesBox.hidden = false;
+      }
+      if (l.sha256) {
+        var full = l.sha256;
+        var short = full.length > 26 ? full.slice(0, 16) + '…' + full.slice(-8) : full;
+        el.hash.innerHTML = 'sha256 <code title="' + full + '">' + short + '</code>';
+      }
+      el.quota.textContent = remainText();
+
+      var blocked = waitParam > 0 || !info.allowed;
+      var left = Math.max(waitParam, info.retry_after || 0);
+      if (blocked) {
+        tick(left);
+        return;
+      }
+      el.btn.disabled = false;
+      el.btn.textContent = '下载 ' + l.version_name;
+      say('点上面的按钮开始下载。', 'ok');
     }
-    elBar.style.display = 'none';
-    elBtn.disabled = true;
-    elBtn.textContent = '暂时无法下载';
-    paint();
-    timer = setInterval(paint, 1000);
-  }
 
-  function autoStart() {
-    if (started) return;
-    started = true;
-    say('正在开始下载…', 'ok');
-    elBar.style.display = 'block';
-    setTimeout(function () {
-      elBar.style.display = 'none';
-      say('已开始下载。若没有反应，点上面的按钮重试。', 'ok');
-    }, 2500);
-    go();
-  }
+    function go() {
+      var url = (info && info.latest && info.latest.download_url) || cfg.fallback;
+      location.href = url;
+    }
 
-  function go() {
-    var url = (info && info.latest && info.latest.download_url)
-      || '/api/app/download/latest';
-    location.href = url;
-  }
+    function load() {
+      fetch(cfg.infoUrl, { headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          info = data;
+          render();
+        })
+        .catch(function () {
+          el.ver.textContent = '加载失败';
+          el.btn.disabled = false;
+          el.btn.textContent = '直接下载';
+          say('无法获取版本信息，点按钮可直接尝试下载。', 'warn');
+        });
+    }
 
-  function load() {
-    fetch('/api/app/download/info', { headers: { 'Accept': 'application/json' } })
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        info = data;
-        render();
-      })
-      .catch(function () {
-        elVer.textContent = '加载失败';
-        elBtn.textContent = '直接下载';
-        say('无法获取版本信息，点按钮可直接尝试下载。', 'warn');
-      });
-  }
-
-  elBtn.addEventListener('click', function () {
-    if (elBtn.disabled) return;
-    if (!started) {
-      started = true;
-      say('正在开始下载…', 'ok');
-      elBar.style.display = 'block';
-      setTimeout(function () { elBar.style.display = 'none'; }, 2500);
+    el.btn.addEventListener('click', function () {
+      if (el.btn.disabled) return;
+      if (info && !info.allowed) return;
+      // A download navigates to the file and the page stays put, so guard
+      // against a double click spending two units of the hourly allowance.
+      el.btn.disabled = true;
+      el.btn.textContent = '正在开始下载…';
+      el.bar.style.display = 'block';
+      say('已开始下载。若没有反应，等几秒后再点一次。', 'ok');
       go();
-      return;
-    }
-    location.reload();
+      setTimeout(function () {
+        el.bar.style.display = 'none';
+        el.btn.disabled = false;
+        el.btn.textContent = '重新下载';
+      }, 8000);
+    });
+
+    load();
+  }
+
+  card({
+    p: 'a',
+    infoUrl: '/api/app/download/info',
+    fallback: '/api/app/download/latest',
+    waitKey: 'wait',
+    empty: '服务端还没有发布 Android 安装包。'
   });
 
-  load();
+  card({
+    p: 'd',
+    infoUrl: '/api/desktop/download/info',
+    fallback: '/api/desktop/download/latest',
+    waitKey: 'win_wait',
+    empty: '服务端还没有发布 Windows 安装包。'
+  });
 })();

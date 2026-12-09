@@ -15,7 +15,7 @@
 | 卡密 | 批量生成、批次筛选、叠加 / 覆盖两种兑换方式、激活后开始计时、销毁审计、CSV 导出 |
 | 配额 | 免费 16 MiB；到期且超额时降为只读，7 天宽限期后自动清理账号 |
 | 分发 | 内置更新源（版本号 / sha256 / 强制更新）、APK 下载限流、浏览器直接下载的落地页 |
-| 桌面端 | Windows 10/11（32/64 位，兼容 Win7 SP1），流式播放、拖拽上传、下载落盘、卡密与管理后台 |
+| 桌面端 | Windows 10/11（32/64 位，兼容 Win7 SP1），安装包 + 应用内更新提示，流式播放、拖拽上传、下载落盘、卡密与管理后台 |
 | 运营 | 公告弹窗、管理员后台、审计日志、在线备份友好的 SQLite WAL 模式 |
 
 ## 架构
@@ -76,10 +76,11 @@ android/
   src/app/         # 客户端补丁层源码（云同步、卡密、更新、自绘 UI）
   build/           # 构建与发布脚本
 desktop/
-  main.js          # Electron 主进程：窗口、鉴权头注入、保存对话框
+  main.js          # 主进程：窗口、鉴权头注入、保存对话框、更新下载
   preload.js       # contextBridge 最小接口
+  installer.nsi    # NSIS 安装脚本（安装 / 覆盖升级 / 卸载）
   ui/              # 单页界面：登录、曲库、播放器、上传、卡密、管理
-  build.sh         # 打包成 Windows 免安装目录
+  build.sh         # 组装运行时并产出 Melody-Setup-<ver>.exe
 docs/
   DEPLOY.md        # 从一台空机器到可用的完整过程
   API.md           # 接口清单
@@ -104,7 +105,7 @@ docs/
 
 `android/` 只包含补丁层的 Java 源码，不含原始 APK、反编译资源、第三方库和签名密钥。要产出可安装的包，需要自备基础 APK 并用 apktool 解包到 `base14/`，再按 [android/README.md](android/README.md) 的说明补齐 `build/stub` 与 `tools/`。
 
-`desktop/` 是可以在 Windows 上直接运行的客户端，Electron 22.3.27 + 纯 HTML 界面。选这个版本是因为它是最后一个支持 Windows 7、同时仍提供 32 位构建的 Electron；Win10/Win11 的 x86 与 x64 都能跑。`bash desktop/build.sh` 会下载运行时并组装出 `Melody.exe`，细节见 [desktop/README.md](desktop/README.md)。
+`desktop/` 是可以在 Windows 上直接运行的客户端，Electron 22.3.27 + 纯 HTML 界面。选这个版本是因为它是最后一个支持 Windows 7、同时仍提供 32 位构建的 Electron；Win10/Win11 的 x86 与 x64 都能跑。`bash desktop/build.sh` 会下载运行时、组装应用并调 `makensis` 产出 `Melody-Setup-<version>.exe`：带开始菜单与卸载项，覆盖安装会保留登录状态。客户端自带更新提示——启动后检查 `/api/desktop/update`，有新版本时顶栏出现入口，下载校验 sha256 后拉起安装向导，不静默安装。细节见 [desktop/README.md](desktop/README.md)。
 
 ## 安全
 

@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0f1115">
 <meta name="robots" content="noindex">
 <title>下载 Melody</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/download/app.css">
 </head>
 <body>
@@ -14,33 +15,65 @@
     <div class="logo">M</div>
     <div>
       <h1>Melody</h1>
-      <p id="tagline">Android 客户端下载</p>
+      <p id="tagline">Android 与 Windows 客户端</p>
     </div>
   </div>
 
-  <div class="card">
-    <div class="row">
-      <h2 class="ver" id="ver">加载中…</h2>
-      <span class="tag" id="tag" hidden>最新版</span>
+  <div class="plats">
+    <!-- Android -->
+    <div class="card" id="card-android">
+      <div class="row">
+        <h2 class="ver" id="a_ver">加载中…</h2>
+        <span class="tag">Android</span>
+      </div>
+      <div class="meta" id="a_meta"></div>
+
+      <button class="btn" id="a_dl" type="button">下载安装包</button>
+      <p class="status" id="a_status">正在获取版本信息…</p>
+      <div class="bar" id="a_bar"><i></i></div>
+
+      <details id="a_notesBox" hidden>
+        <summary>更新内容</summary>
+        <p class="notes" id="a_notes"></p>
+      </details>
+
+      <div class="foot">
+        <div id="a_quota">—</div>
+        <div>手机安装。装前需在系统设置里允许「安装未知应用」。</div>
+        <div id="a_hash"></div>
+      </div>
     </div>
-    <div class="meta" id="meta"></div>
 
-    <button class="btn" id="dl" type="button">下载安装包</button>
-    <p class="status" id="status">正在获取版本信息…</p>
-    <div class="bar" id="bar"><i></i></div>
-    <div class="wx" id="wx">微信内无法直接下载文件，请点右上角「…」，选择「在浏览器打开」后重试。</div>
+    <!-- Windows -->
+    <div class="card" id="card-desktop">
+      <div class="row">
+        <h2 class="ver" id="d_ver">加载中…</h2>
+        <span class="tag tag-win">Windows</span>
+      </div>
+      <div class="meta" id="d_meta"></div>
 
-    <details id="notesBox" hidden>
-      <summary>更新内容</summary>
-      <p class="notes" id="notes"></p>
-    </details>
+      <button class="btn btn-win" id="d_dl" type="button">下载安装包</button>
+      <p class="status" id="d_status">正在获取版本信息…</p>
+      <div class="bar" id="d_bar"><i></i></div>
 
-    <div class="foot">
-      <div id="quota">—</div>
-      <div>安装前请在系统设置里允许「安装未知应用」。</div>
-      <div id="hash"></div>
+      <details id="d_notesBox" hidden>
+        <summary>更新内容</summary>
+        <p class="notes" id="d_notes"></p>
+      </details>
+
+      <div class="foot">
+        <div id="d_quota">—</div>
+        <div>Windows 10 / 11，32 位与 64 位通用。双击按向导安装，覆盖升级会保留账号。</div>
+        <div id="d_hash"></div>
+      </div>
     </div>
   </div>
+
+  <div class="wx" id="wx">微信内无法直接下载文件，请点右上角「…」，选择「在浏览器打开」后重试。</div>
+
+  <p class="tips">
+    两个平台各自计数：每台设备每小时可下载 8 次，每天 24 次。安装包不占用云盘容量。
+  </p>
 </div>
 
 <script src="/download/app.js" defer></script>

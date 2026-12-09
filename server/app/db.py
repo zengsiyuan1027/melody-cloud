@@ -95,9 +95,28 @@ CREATE TABLE IF NOT EXISTS update_downloads (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     ip           TEXT NOT NULL,
     version_code INTEGER NOT NULL,
-    ts           INTEGER NOT NULL
+    ts           INTEGER NOT NULL,
+    -- 'android' or 'desktop'. The caps are counted per platform so grabbing
+    -- the phone build does not eat into the allowance for the PC one.
+    platform     TEXT NOT NULL DEFAULT 'android'
 );
 CREATE INDEX IF NOT EXISTS idx_ud_ip_ts ON update_downloads(ip, ts);
+-- idx_ud_ip_plat_ts is created in init() after the platform column is added:
+-- an existing database has the old table shape when the schema script runs.
+
+-- Desktop builds are versioned independently from the Android APK: the two
+-- clients ship on their own schedule and their version numbers mean nothing
+-- to each other. Keeping them in a separate table avoids a second fake
+-- "platform" column on every query against the APK feed.
+CREATE TABLE IF NOT EXISTS desktop_releases (
+    version_code INTEGER PRIMARY KEY,
+    version_name TEXT NOT NULL,
+    size         INTEGER NOT NULL,
+    sha256       TEXT NOT NULL,
+    notes        TEXT NOT NULL DEFAULT '',
+    mandatory    INTEGER NOT NULL DEFAULT 0,
+    created_at   INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS unlimited_ips (
     ip TEXT PRIMARY KEY,
@@ -245,6 +264,7 @@ def init():
         os.makedirs(config.SUBS_DIR, mode=0o750, exist_ok=True)
         os.makedirs(config.COVERS_DIR, mode=0o750, exist_ok=True)
         os.makedirs(config.APK_DIR, mode=0o750, exist_ok=True)
+        os.makedirs(config.DESKTOP_DIR, mode=0o750, exist_ok=True)
         os.makedirs(config.TMP_DIR, mode=0o750, exist_ok=True)
         conn = connect()
         try:
@@ -263,6 +283,14 @@ def init():
             release_cols = {row["name"] for row in conn.execute("PRAGMA table_info(releases)")}
             if "hidden" not in release_cols:
                 conn.execute("ALTER TABLE releases ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+            # Download counters split by platform when the desktop client
+            # started shipping. Old rows are all APK transfers.
+            ud_cols = {row["name"] for row in conn.execute("PRAGMA table_info(update_downloads)")}
+            if "platform" not in ud_cols:
+                conn.execute("ALTER TABLE update_downloads "
+                             "ADD COLUMN platform TEXT NOT NULL DEFAULT 'android'")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_ud_ip_plat_ts "
+                         "ON update_downloads(ip, platform, ts)")
             # Cards grew a prefix/length/validity model; older databases only
             # had code + quota, so add the missing columns in place.
             card_cols = {row["name"] for row in conn.execute("PRAGMA table_info(cards)")}

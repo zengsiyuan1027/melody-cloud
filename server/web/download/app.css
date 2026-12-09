@@ -81,3 +81,32 @@
     background:rgba(245,196,81,.09);border:1px solid rgba(245,196,81,.28);
     color:var(--warn);display:none;
   }
+
+  /* ── two-platform layout ───────────────────────────────────────────── */
+  .wrap{max-width:880px}
+  .plats{
+    display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:stretch;
+  }
+  .plats .card{display:flex;flex-direction:column}
+  .plats .card .foot{margin-top:auto}
+  .tag-win{
+    color:#8fb4ff;border-color:rgba(143,180,255,.4);
+    background:rgba(143,180,255,.1);
+  }
+  .btn-win{
+    background:linear-gradient(140deg,#4f7dff,#3a5bd9);
+    box-shadow:0 12px 30px rgba(79,125,255,.26);
+  }
+  .btn-win:active{box-shadow:0 8px 20px rgba(79,125,255,.2)}
+  .tips{
+    margin:18px 2px 0;font-size:12px;color:var(--muted);
+    line-height:1.8;text-align:center;
+  }
+  @media (max-width:720px){
+    .plats{grid-template-columns:1fr}
+    .wrap{max-width:440px}
+  }
+
+  /* 折叠区与底部信息分开，避免额度那行被读成"更新内容"的一部分 */
+  details{margin-top:14px;border-top:0;padding-top:0}
+  .foot{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
