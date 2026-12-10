@@ -170,6 +170,7 @@ function toast(msg, isErr) {
 let gateMode = 'login';
 
 function showGate() {
+  $('#boot').hidden = true;
   $('#gate').hidden = false;
   $('#shell').hidden = true;
   $('#player').hidden = true;
@@ -245,6 +246,7 @@ async function boot() {
     if (e.status === 401 || e.status === 0) { showGate(); return; }
     throw e;
   }
+  $('#boot').hidden = true;
   $('#gate').hidden = true;
   $('#shell').hidden = false;
   $('#player').hidden = false;
@@ -343,8 +345,8 @@ async function renderLibrary(favoritesOnly) {
   if (!S.tracks.length) {
     box.appendChild(emptyState(
       S.q ? '没有匹配的结果' : (favoritesOnly ? '还没有收藏' : '曲库是空的'),
-      S.q ? `换个关键词试试。` : '点右上角「上传」，把电脑里的音乐和 MV 传上来。',
-      favoritesOnly ? null : 'upload'
+      S.q ? `换个关键词试试。` : '点「导入文件夹」选一个目录，整个歌单会依次传上来；也可以把文件直接拖进窗口。',
+      favoritesOnly ? null : 'import'
     ));
     return;
   }
@@ -414,7 +416,11 @@ function emptyState(title, desc, action) {
     </div>
     <h4>${esc(title)}</h4>
     <p>${esc(desc || '')}</p>`;
-  if (action === 'upload') {
+  if (action === 'import') {
+    const b = el('button', 'btn filled', '选择文件夹导入');
+    b.onclick = importFolder;
+    box.appendChild(b);
+  } else if (action === 'upload') {
     const b = el('button', 'btn tonal', '上传音乐');
     b.onclick = () => $('#filePick').click();
     box.appendChild(b);
@@ -708,6 +714,70 @@ let seekDragging = false;
 const uploadQueue = [];
 let uploading = false;
 
+// Matches the server's ALLOWED_EXT: anything else is rejected before a byte is
+// read, so the importer and the uploader agree on what "music" means.
+const MEDIA_MIME = {
+  mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac',
+  ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', ape: 'audio/x-ape',
+  wv: 'audio/x-wavpack', m4b: 'audio/mp4', aiff: 'audio/aiff',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime',
+  mkv: 'video/x-matroska', webm: 'video/webm', avi: 'video/x-msvideo'
+};
+
+async function importFolder() {
+  if (!window.mc || !mc.pickMusic) {
+    toast('当前环境不支持选择文件夹', true);
+    return;
+  }
+  const res = await mc.pickMusic();
+  if (!res || res.canceled) return;
+  if (!res.ok) { toast('读取文件夹失败', true); return; }
+
+  const files = res.files || [];
+  if (!files.length) {
+    toast(res.skipped
+      ? `这个文件夹里没有支持的格式（忽略 ${res.skipped} 个）`
+      : '这个文件夹里没有音乐或视频', true);
+    return;
+  }
+
+  files.forEach((f) => {
+    uploadQueue.push({
+      path: f.path, name: f.name, ext: f.ext, size: f.size,
+      status: 'wait', pct: 0, node: null, local: true
+    });
+  });
+  renderUploads();
+  pumpUploads();
+
+  const extra = [];
+  if (res.skipped) extra.push(`忽略 ${res.skipped} 个不支持的格式`);
+  if (res.tooBig) extra.push(`${res.tooBig} 个超过 512 MB`);
+  if (res.truncated) extra.push('只取了前 5000 个');
+  toast(`已加入 ${files.length} 个${extra.length ? '，' + extra.join('，') : ''}`);
+}
+
+// A picked path is read only when its turn comes. Reading a whole album up
+// front would multiply the memory an import needs by its track count.
+async function materialize(item) {
+  if (item.file) return true;
+  if (!item.local || !item.path || !window.mc || !mc.readMedia) return false;
+  const bytes = await mc.readMedia(item.path);
+  if (!bytes || !bytes.byteLength) return false;
+  item.file = new File([bytes], item.name, {
+    type: MEDIA_MIME[item.ext] || 'application/octet-stream'
+  });
+  item.path = '';
+  return true;
+}
+
+function updateUpCount() {
+  const c = $('#uploads').querySelector('.up-count');
+  if (!c) return;
+  const done = uploadQueue.filter((x) => x.status === 'done' || x.status === 'fail').length;
+  c.textContent = ` ${done} / ${uploadQueue.length}`;
+}
+
 function enqueueFiles(files) {
   const list = Array.from(files).filter((f) => f.size > 0);
   if (!list.length) return;
@@ -723,7 +793,7 @@ function renderUploads() {
   const box = $('#uploads');
   if (!uploadQueue.length) { box.hidden = true; return; }
   box.hidden = false;
-  box.innerHTML = '<h5>上传队列</h5>';
+  box.innerHTML = '<h5>上传队列<span class="up-count"></span></h5>';
   uploadQueue.forEach((it) => {
     const d = el('div', 'up-item');
     d.innerHTML = `<div class="line"><span class="name">${esc(it.name)}</span>
@@ -733,6 +803,7 @@ function renderUploads() {
     box.appendChild(d);
   });
   uploadQueue.forEach(paintUpload);
+  updateUpCount();
 }
 
 function paintUpload(it) {
@@ -742,13 +813,14 @@ function paintUpload(it) {
   d.classList.toggle('fail', it.status === 'fail');
   d.querySelector('.up-bar i').style.width = (it.status === 'done' ? 100 : it.pct) + '%';
   const pct = d.querySelector('.pct');
+  updateUpCount();
   pct.textContent = it.status === 'wait' ? '等待'
     : it.status === 'done' ? '完成'
     : it.status === 'fail' ? (it.error || '失败')
     : Math.round(it.pct) + '%';
 }
 
-function pumpUploads() {
+async function pumpUploads() {
   if (uploading) return;
   const nextItem = uploadQueue.find((x) => x.status === 'wait');
   if (!nextItem) {
@@ -771,6 +843,15 @@ function pumpUploads() {
   uploading = true;
   nextItem.status = 'up';
   paintUpload(nextItem);
+
+  if (!(await materialize(nextItem))) {
+    nextItem.status = 'fail';
+    nextItem.error = '读取失败';
+    paintUpload(nextItem);
+    uploading = false;
+    pumpUploads();
+    return;
+  }
 
   const form = new FormData();
   form.append('file', nextItem.file);
@@ -1236,6 +1317,9 @@ function renderSettings() {
         <p class="hint" style="margin-top:16px;margin-bottom:0">
           退出登录不会删除本地缓存的账号密码，下次打开可直接登录。安装新版本会覆盖程序文件，账号与缓存保留。
         </p>
+        <p class="hint" style="margin-top:8px;margin-bottom:0">
+          关闭窗口不会退出程序，会留在系统托盘，上传和播放继续；右键托盘图标选「退出 Melody」才真正结束。
+        </p>
       </div>
     </div>`;
 
@@ -1278,6 +1362,7 @@ function bindGlobal() {
   };
 
   $('#btnUpload').onclick = () => $('#filePick').click();
+  $('#btnImport').onclick = importFolder;
   $('#filePick').onchange = (e) => {
     enqueueFiles(e.target.files);
     e.target.value = '';
@@ -1317,6 +1402,7 @@ function bindGlobal() {
     if (mc.info) mc.info().then((i) => { S.appVersion = i.version; }).catch(() => {});
   }
   bindGlobal();
+  if (window.mc && mc.onCheckUpdate) mc.onCheckUpdate(() => checkUpdate(true));
   $('#gateVer').textContent = 'Melody Desktop · ' + (navigator.userAgent.includes('Electron') ? 'Electron' : 'Web');
 
   if (S.token) {

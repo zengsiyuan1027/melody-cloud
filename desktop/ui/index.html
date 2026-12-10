@@ -8,8 +8,21 @@
 </head>
 <body>
 
+<!-- ───────────── 启动 ───────────── -->
+<div id="boot" class="boot">
+  <div class="boot-logo">
+    <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true">
+      <path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="6.5" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/>
+      <circle cx="16.5" cy="16" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/>
+    </svg>
+  </div>
+  <div class="boot-text" id="bootText">正在连接…</div>
+</div>
+
 <!-- ───────────── 登录 ───────────── -->
-<div id="gate" class="gate">
+<div id="gate" class="gate" hidden>
   <div class="gate-card">
     <div class="gate-logo">
       <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
@@ -99,6 +112,11 @@
       <button class="btn upd" id="btnUpdate" hidden>
         <svg viewBox="0 0 24 24" width="17" height="17"><path d="M12 4v10m0 0 4-4m-4 4-4-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 17.5v1A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
         新版本
+      </button>
+
+      <button class="btn text" id="btnImport" title="选择一个文件夹，把里面的音乐和 MV 批量导入">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l1.6 2H19.5A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-10Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 17v-4m0 0-2.2 2.2M12 13l2.2 2.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        导入文件夹
       </button>
 
       <button class="btn tonal" id="btnUpload">
