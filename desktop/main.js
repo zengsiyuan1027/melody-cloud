@@ -24,11 +24,10 @@ app.setPath('userData', path.join(app.getPath('appData'), 'Melody'));
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  // Launching the shortcut again must bring the tray-resident window back,
+  // not just focus something that is hidden.
   app.on('second-instance', () => {
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.focus();
-    }
+    showWindow();
   });
 }
 
