@@ -12,8 +12,29 @@ const el = (tag, cls, text) => {
 
 const DEFAULT_ORIGIN = atob('aHR0cHM6Ly9tdXNpYy5leGFtcGxlLmNvbQ==');
 
+// A build made from the public repo ships the placeholder above. If an older
+// build already wrote that placeholder into localStorage, ignore it: entering
+// the right server once must actually take effect, not be shadowed forever by
+// a dead example.com address.
+function initialOrigin() {
+  const fallback = DEFAULT_ORIGIN.replace(/\/+$/, '');
+  const saved = (localStorage.getItem('mc.origin') || '').replace(/\/+$/, '');
+  if (!saved) return fallback;
+  try {
+    const host = new URL(saved).hostname;
+    const fallbackHost = new URL(fallback).hostname;
+    if (/(^|\.)example\.com$/i.test(host) && !/(^|\.)example\.com$/i.test(fallbackHost)) {
+      localStorage.removeItem('mc.origin');
+      return fallback;
+    }
+  } catch (e) {
+    return fallback;
+  }
+  return saved;
+}
+
 const S = {
-  origin: (localStorage.getItem('mc.origin') || DEFAULT_ORIGIN).replace(/\/+$/, ''),
+  origin: initialOrigin(),
   token: localStorage.getItem('mc.token') || '',
   user: null,
   view: 'library',
@@ -29,6 +50,20 @@ const S = {
 };
 
 const audio = $('#audio');
+const mvVideo = $('#mvVideo');
+
+const VIDEO_EXT = new Set(['mp4', 'm4v', 'mkv', 'mov', 'webm', 'avi', 'flv',
+  'wmv', 'ts', 'mpg', 'mpeg', '3gp']);
+
+function isVideo(t) {
+  if (!t) return false;
+  const ext = String(t.ext || '').replace(/^\./, '').toLowerCase();
+  return VIDEO_EXT.has(ext) || /^video\//i.test(t.mime || '');
+}
+
+function mvOpen() { return !$('#mvLayer').hidden; }
+function mediaPaused() { return mvOpen() ? mvVideo.paused : audio.paused; }
+function curMedia() { return mvOpen() ? mvVideo : audio; }
 
 class ApiErr extends Error {
   constructor(message, status, code, data) {
@@ -195,6 +230,7 @@ function signOut(quiet) {
   if (window.mc) mc.setToken('');
   audio.pause();
   audio.removeAttribute('src');
+  closeMv();
   gateMode = 'login';
   showGate();
 }
@@ -331,7 +367,7 @@ function trackRow(t, index) {
 
   const idx = el('div', 'row-idx');
   if (playing) {
-    idx.innerHTML = `<div class="eq${audio.paused ? ' paused' : ''}"><i></i><i></i><i></i></div>`;
+    idx.innerHTML = `<div class="eq${mediaPaused() ? ' paused' : ''}"><i></i><i></i><i></i></div>`;
   } else {
     idx.innerHTML = `<span class="num">${index + 1}</span>
       <svg class="go" viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg>`;
@@ -404,6 +440,7 @@ async function removeTrack(t) {
     S.tracks = S.tracks.filter((x) => x.id !== t.id);
     if (S.queue[S.qi] && S.queue[S.qi].id === t.id) {
       audio.pause();
+      closeMv();
       S.qi = -1;
       $('#npTitle').textContent = '未在播放';
       $('#npSub').textContent = '';
@@ -440,8 +477,6 @@ function playIndex(index) {
 function loadCurrent(autoplay) {
   const t = S.queue[S.qi];
   if (!t) return;
-  audio.src = S.origin + `/api/tracks/${t.id}/stream`;
-  audio.volume = S.vol;
   $('#npTitle').textContent = t.title || '未命名';
   $('#npSub').textContent = [t.artist, t.album].filter(Boolean).join(' · ') || '未知歌手';
   const art = $('#npArt');
@@ -452,38 +487,84 @@ function loadCurrent(autoplay) {
     art.style.backgroundImage = '';
     art.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="6.5" cy="18" r="2.4" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="16.5" cy="16" r="2.4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>';
   }
-  if (autoplay) {
-    audio.play().catch(() => {
-      toast('无法播放，可能云盘已到期或文件缺失', true);
-    });
+
+  if (isVideo(t)) {
+    // A <audio> element silently ignores the video track, which is what made
+    // MVs look broken: metadata loads, nothing else happens.
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    openMv(t, autoplay);
+  } else {
+    closeMv();
+    audio.src = S.origin + `/api/tracks/${t.id}/stream`;
+    audio.volume = S.vol;
+    if (autoplay) {
+      audio.play().catch(() => {
+        toast('无法播放，可能云盘已到期或文件缺失', true);
+      });
+    }
   }
   syncRows();
 }
 
+function openMv(t, autoplay) {
+  const layer = $('#mvLayer');
+  layer.hidden = false;
+  $('#mvTitle').textContent = [t.title || 'MV', t.artist].filter(Boolean).join(' · ');
+  const note = $('#mvNote');
+  note.hidden = true;
+  note.textContent = '';
+  mvVideo.src = S.origin + `/api/tracks/${t.id}/stream`;
+  mvVideo.volume = S.vol;
+  if (autoplay) {
+    mvVideo.play().catch(() => {
+      // mkv/avi/wmv usually carry codecs Chromium cannot decode. Say so
+      // instead of leaving a black rectangle.
+      note.hidden = false;
+      note.textContent = '这个视频的编码当前内核解不了（常见于 mkv / avi / wmv）。点曲目右侧的下载按钮，用本地播放器打开。';
+    });
+  }
+}
+
+function closeMv() {
+  if (!mvOpen()) return;
+  mvVideo.pause();
+  mvVideo.removeAttribute('src');
+  mvVideo.load();
+  $('#mvLayer').hidden = true;
+}
+
 function syncRows() {
   const cur = S.queue[S.qi];
+  const paused = mediaPaused();
   document.querySelectorAll('.row').forEach((row) => {
     const on = cur && row.dataset.id === cur.id;
     row.classList.toggle('is-playing', !!on);
     const idx = row.querySelector('.row-idx');
     if (!idx) return;
     if (on) {
-      idx.innerHTML = `<div class="eq${audio.paused ? ' paused' : ''}"><i></i><i></i><i></i></div>`;
+      idx.innerHTML = `<div class="eq${paused ? ' paused' : ''}"><i></i><i></i><i></i></div>`;
       const art = row.querySelector('.eq');
-      if (art) art.classList.toggle('paused', audio.paused);
+      if (art) art.classList.toggle('paused', paused);
     } else {
       const pos = Number(row.dataset.index || 0);
       idx.innerHTML = `<span class="num">${pos + 1}</span>
         <svg class="go" viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg>`;
     }
   });
-  $('#icoPlay').hidden = !audio.paused;
-  $('#icoPause').hidden = audio.paused;
+  $('#icoPlay').hidden = !paused;
+  $('#icoPause').hidden = paused;
 }
 
 function togglePlay() {
   if (!S.queue.length) {
     if (S.tracks.length) playIndex(0);
+    return;
+  }
+  if (mvOpen()) {
+    if (mvVideo.paused) mvVideo.play().catch(() => toast('播放失败', true));
+    else mvVideo.pause();
     return;
   }
   if (!audio.src) { loadCurrent(true); return; }
@@ -493,15 +574,17 @@ function togglePlay() {
 
 function next(auto) {
   if (!S.queue.length) return;
-  if (S.loop === 'one' && auto) { audio.currentTime = 0; audio.play(); return; }
+  const m = curMedia();
+  if (S.loop === 'one' && auto) { m.currentTime = 0; m.play(); return; }
   if (S.qi + 1 < S.queue.length) { S.qi++; loadCurrent(true); return; }
   if (S.loop === 'all') { S.qi = 0; loadCurrent(true); }
-  else { audio.pause(); audio.currentTime = 0; }
+  else { m.pause(); m.currentTime = 0; }
 }
 
 function prev() {
   if (!S.queue.length) return;
-  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  const m = curMedia();
+  if (m.currentTime > 3) { m.currentTime = 0; return; }
   if (S.qi > 0) { S.qi--; loadCurrent(true); }
   else if (S.loop === 'all') { S.qi = S.queue.length - 1; loadCurrent(true); }
 }
@@ -510,17 +593,37 @@ function bindPlayer() {
   $('#btnPlay').onclick = togglePlay;
   $('#btnNext').onclick = () => next(false);
   $('#btnPrev').onclick = prev;
+  $('#mvClose').onclick = () => { closeMv(); syncRows(); };
 
-  audio.addEventListener('timeupdate', () => {
-    if (seekDragging) return;
-    const d = audio.duration || 0;
-    const p = d ? (audio.currentTime / d) * 100 : 0;
+  const timeline = (m) => {
+    if (m !== curMedia() || seekDragging) return;
+    const d = m.duration || 0;
+    const p = d ? (m.currentTime / d) * 100 : 0;
     $('#seekFill').style.width = p + '%';
-    $('#tCur').textContent = fmtTime(audio.currentTime);
+    $('#tCur').textContent = fmtTime(m.currentTime);
+  };
+
+  [audio, mvVideo].forEach((m) => {
+    m.addEventListener('timeupdate', () => timeline(m));
+    m.addEventListener('loadedmetadata', () => {
+      if (m === curMedia()) $('#tDur').textContent = fmtTime(m.duration);
+    });
+    m.addEventListener('play', syncRows);
+    m.addEventListener('pause', syncRows);
+    m.addEventListener('ended', () => next(true));
+    m.addEventListener('error', () => {
+      if (!m.getAttribute('src')) return;
+      if (m === mvVideo) {
+        const note = $('#mvNote');
+        note.hidden = false;
+        note.textContent = '这个视频的编码当前内核解不了（常见于 mkv / avi / wmv）。点曲目右侧的下载按钮，用本地播放器打开。';
+      } else {
+        toast('播放中断：文件不可用或额度已到期', true);
+      }
+      syncRows();
+    });
   });
-  audio.addEventListener('loadedmetadata', () => {
-    $('#tDur').textContent = fmtTime(audio.duration);
-  });
+
   audio.addEventListener('progress', () => {
     try {
       if (audio.buffered.length && audio.duration) {
@@ -529,22 +632,15 @@ function bindPlayer() {
       }
     } catch (e) { /* ignore */ }
   });
-  audio.addEventListener('play', syncRows);
-  audio.addEventListener('pause', syncRows);
-  audio.addEventListener('ended', () => next(true));
-  audio.addEventListener('error', () => {
-    if (!audio.src) return;
-    toast('播放中断：文件不可用或额度已到期', true);
-    syncRows();
-  });
 
   const seek = $('#seek');
   let seekDraggingFlag = false;
   const seekTo = (ev) => {
+    const m = curMedia();
     const r = seek.getBoundingClientRect();
     const p = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width));
     $('#seekFill').style.width = p * 100 + '%';
-    if (audio.duration) $('#tCur').textContent = fmtTime(p * audio.duration);
+    if (m.duration) $('#tCur').textContent = fmtTime(p * m.duration);
     return p;
   };
   seek.addEventListener('pointerdown', (ev) => {
@@ -561,7 +657,8 @@ function bindPlayer() {
     seekDraggingFlag = false;
     seekDragging = false;
     seek.classList.remove('drag');
-    if (audio.duration) audio.currentTime = p * audio.duration;
+    const m = curMedia();
+    if (m.duration) m.currentTime = p * m.duration;
   });
 
   $('#btnLoop').onclick = () => {
@@ -576,6 +673,7 @@ function bindPlayer() {
     const p = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width));
     S.vol = p;
     audio.volume = p;
+    mvVideo.volume = p;
     localStorage.setItem('mc.vol', String(p));
     $('#volFill').style.width = p * 100 + '%';
   };
@@ -585,11 +683,14 @@ function bindPlayer() {
   window.addEventListener('pointerup', () => { volDrag = false; });
 
   $('#btnMute').onclick = () => {
-    audio.muted = !audio.muted;
-    $('#btnMute').style.opacity = audio.muted ? '.5' : '';
+    const muted = !audio.muted;
+    audio.muted = muted;
+    mvVideo.muted = muted;
+    $('#btnMute').style.opacity = muted ? '.5' : '';
   };
 
   audio.volume = S.vol;
+  mvVideo.volume = S.vol;
   $('#volFill').style.width = S.vol * 100 + '%';
 
   window.addEventListener('keydown', (ev) => {

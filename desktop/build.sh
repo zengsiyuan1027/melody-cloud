@@ -39,6 +39,36 @@ mkdir -p "$APP/resources/app"
 cp "$HERE/package.json" "$HERE/main.js" "$HERE/preload.js" "$APP/resources/app/"
 cp -r "$HERE/ui" "$APP/resources/app/ui"
 
+# The repo ships example.com placeholders so a clone is not mistaken for the
+# official service. A real build bakes its own address into the payload only:
+#   MC_ORIGIN=https://music.example.org MC_SHOP=https://shop.example.org/p/x \
+#     bash build.sh
+if [ -n "${MC_ORIGIN:-}" ]; then
+  python3 - "$APP/resources/app/ui" "${MC_ORIGIN%/}" "${MC_SHOP:-}" <<'PY'
+import base64
+import os
+import re
+import sys
+
+ui, origin, shop = sys.argv[1], sys.argv[2], sys.argv[3].rstrip('/')
+
+appjs = os.path.join(ui, 'app.js')
+src = open(appjs, encoding='utf-8').read()
+b64 = base64.b64encode(origin.encode()).decode()
+src = re.sub(r"atob\('[^']*'\)", "atob('" + b64 + "')", src, count=1)
+src = src.replace('https://music.example.com', origin)
+if shop:
+    src = src.replace('https://example.com/shop/melody', shop)
+open(appjs, 'w', encoding='utf-8').write(src)
+
+html = os.path.join(ui, 'index.html')
+page = open(html, encoding='utf-8').read()
+page = page.replace('https://music.example.com', origin)
+open(html, 'w', encoding='utf-8').write(page)
+print('==> default server', origin)
+PY
+fi
+
 echo "==> app $VERSION -> $APP"
 
 if [ "${SKIP_INSTALLER:-0}" = "1" ]; then

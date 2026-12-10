@@ -180,6 +180,18 @@
 <!-- Toast -->
 <div id="toast" class="toast" hidden></div>
 
+<!-- MV 播放层 -->
+<div id="mvLayer" class="mv-layer" hidden>
+  <div class="mv-box">
+    <div class="mv-head">
+      <div class="mv-title" id="mvTitle">MV</div>
+      <button class="icon-btn sm" id="mvClose" title="关闭">×</button>
+    </div>
+    <video id="mvVideo" class="mv-video" controls playsinline preload="metadata"></video>
+    <div class="mv-note" id="mvNote" hidden></div>
+  </div>
+</div>
+
 <audio id="audio" preload="metadata"></audio>
 <script src="app.js"></script>
 </body>

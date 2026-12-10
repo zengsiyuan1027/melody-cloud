@@ -39,14 +39,22 @@ npx electron@22.3.27 .
 ```bash
 bash build.sh                    # build/app + out/Melody-Setup-<version>.exe
 SKIP_INSTALLER=1 bash build.sh   # 只要免安装目录
+
+# 打出能直接用的安装包：把默认服务器写进产物
+MC_ORIGIN=https://your.domain bash build.sh
 ```
 
-脚本做三件事：
+脚本做四件事：
 
 1. 下载 `electron-v22.3.27-win32-ia32.zip`（默认走 npmmirror 镜像），解压到
    `build/app`，把 `electron.exe` 改名为 `Melody.exe`；
 2. 把 `package.json / main.js / preload.js / ui` 放进 `build/app/resources/app`；
-3. 调 `makensis` 生成 `out/Melody-Setup-<version>.exe`。
+3. 如果给了 `MC_ORIGIN`，只改**产物**里的默认地址（源码保持占位符，不污染仓库）；
+4. 调 `makensis` 生成 `out/Melody-Setup-<version>.exe`。
+
+`MC_ORIGIN` 不传时，装出来的客户端登录页预填 `https://music.example.com`，
+必须手填服务器才能登录。发给自己人用的包一定要传。
+`MC_SHOP` 可选，用来替换设置页「购买卡密」的链接。
 
 `makensis` 来自 `apt install nsis`（Linux）或 [nsis.sourceforge.io](https://nsis.sourceforge.io)。
 没有它时脚本只产出免安装目录，不会报错。
@@ -72,7 +80,20 @@ rcedit Melody.exe --set-icon ui\icon.ico ^
 - 卸载时询问是否连 `%APPDATA%\Melody` 一起删除，静默卸载（`/S`）不弹窗、
   保留配置。
 
-## 更新是怎么走的
+## MV（视频）怎么播
+
+曲目表里 `ext` 属于 mp4 / m4v / mov / webm / avi / mkv / wmv 等，或服务端返回
+`video/*` 的，双击会打开视频层，用 `<video>` 播放，不再走 `<audio>`——这一点是
+必须的：把视频地址塞给 `<audio>` 只会加载元数据，画面和声音都不出来，看起来就
+像「MV 播放不了」。
+
+- mp4（H.264/AAC）和 webm（VP8/VP9）由 Electron 自带内核直接解码；
+- mkv / avi / wmv 里的编码（HEVC、DivX、VC-1 等）Chromium 解不了，视频层会明确
+  提示「用本地播放器打开」，曲目右侧的下载按钮可以取回原文件；
+- 播放条、上一首/下一首、进度拖动、音量对视频同样生效；关掉视频层后点播放会
+  重新打开。
+
+
 
 更新是**手动确认**的，不是静默自动安装：客户端只负责发现、下载、校验，装不装
 由用户点。
@@ -121,20 +142,23 @@ curl -s -r 0-99 -o /dev/null -w '%{http_code}\n' \
 
 ## 指向自己的服务器
 
-`ui/app.js` 顶部有一行 Base64 常量：
+推荐在打包时传 `MC_ORIGIN`（见上），源码不用动：
+
+```bash
+MC_ORIGIN=https://your.domain bash build.sh
+```
+
+仓库里的 `ui/app.js` 顶部保持占位符：
 
 ```js
 const DEFAULT_ORIGIN = atob('aHR0cHM6Ly9tdXNpYy5leGFtcGxlLmNvbQ==');
 ```
 
-仓库里放的是 `https://music.example.com` 的占位符。换成自己的地址：
+手工改的话，把 `printf 'https://your.domain' | base64` 的结果替换进去。登录页的
+「服务器」输入框也能临时改，改过之后存在 `localStorage`，下次启动直接生效。
 
-```bash
-printf 'https://your.domain' | base64
-```
-
-把结果替换进去即可。登录页的「服务器」输入框也能临时改，改过之后会存在
-`localStorage`，下次启动直接生效。
+从占位符版本升上来的客户端，如果 `localStorage` 里已经存了 `example.com`，新版本
+会自动丢弃这个值并回落到内置地址，不需要用户清缓存。
 
 ## 更新
 

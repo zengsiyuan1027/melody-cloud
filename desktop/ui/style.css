@@ -803,6 +803,67 @@ button:focus-visible, input:focus-visible {
   outline-offset: 2px;
 }
 
+/* ─────────────────────────────  MV 播放  ───────────────────────────── */
+
+.mv-layer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: var(--player);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 5, 9, .92);
+  padding: 28px;
+}
+.mv-layer[hidden] { display: none; }
+
+.mv-box {
+  width: min(1100px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #0b0a10;
+  border: 1px solid var(--outline-v);
+  border-radius: var(--r-l);
+  overflow: hidden;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .7);
+}
+
+.mv-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  background: var(--container);
+}
+.mv-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mv-video {
+  width: 100%;
+  max-height: calc(100vh - var(--player) - 130px);
+  background: #000;
+  outline: none;
+}
+
+.mv-note {
+  padding: 10px 16px;
+  font-size: 12.5px;
+  color: var(--on-surface-dim);
+  background: var(--container);
+}
+.mv-note[hidden] { display: none; }
+
 /* ─────────────────────────────  更新  ───────────────────────────── */
 
 .btn.upd {
