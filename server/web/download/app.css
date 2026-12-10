@@ -114,7 +114,10 @@ p { margin: 0; }
 
 .hdr {
   position: fixed;
-  inset: 0 0 auto;
+  top: 0;
+  right: 0;
+  left: 0;
+  width: 100%;
   z-index: 50;
   transition: background .25s var(--ease), border-color .25s var(--ease),
               backdrop-filter .25s var(--ease);
@@ -207,11 +210,14 @@ p { margin: 0; }
   overflow: hidden;
 }
 
-.hero-bg { position: absolute; inset: 0; pointer-events: none; }
+.hero-bg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
 
 .hero-grid {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background-image:
     linear-gradient(rgba(255, 255, 255, .04) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, .04) 1px, transparent 1px);
@@ -381,7 +387,10 @@ p { margin: 0; }
 
 .stage-glow {
   position: absolute;
-  inset: 8% 2% -6% 6%;
+  top: 8%;
+  right: 2%;
+  bottom: -6%;
+  left: 6%;
   border-radius: 50%;
   background: radial-gradient(ellipse at 62% 42%, rgba(236, 92, 134, .42), rgba(140, 90, 240, .26) 46%, transparent 74%);
   filter: blur(52px);
@@ -428,7 +437,10 @@ p { margin: 0; }
 .appwin::after {
   content: "";
   position: absolute;
-  inset: 30px 0 0;
+  top: 30px;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background: linear-gradient(200deg, rgba(255, 255, 255, .045) 0%, transparent 26%);
   pointer-events: none;
 }
@@ -896,7 +908,8 @@ p { margin: 0; }
   bottom: 18px;
   transform: translateX(-50%);
   z-index: 60;
-  width: min(440px, calc(100vw - 32px));
+  width: calc(100vw - 32px);
+  max-width: 440px;
   padding: 12px 16px;
   border-radius: 12px;
   background: rgba(28, 22, 40, .96);
