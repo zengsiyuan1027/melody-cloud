@@ -16,6 +16,12 @@
 
   var $ = function (id) { return document.getElementById(id); };
 
+  var VIDEO_EXT = { mp4: 1, m4v: 1, mov: 1, webm: 1, mkv: 1, avi: 1 };
+
+  function isVideo(t) {
+    return !!t && !!VIDEO_EXT[String(t.ext || "").toLowerCase()];
+  }
+
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -228,7 +234,8 @@
 
       row.appendChild(el("div", "t-album", t.album || "—"));
       row.appendChild(el("div", "t-size", fmtSize(t.size)));
-      row.appendChild(el("div", "t-ext", t.ext));
+      row.appendChild(el("div", "t-ext" + (isVideo(t) ? " mv" : ""),
+        isVideo(t) ? "MV" : t.ext));
 
       var actions = el("div", "actions");
       var fav = el("button", "icon-btn" + (t.favorite ? " on" : ""), "♥");
@@ -280,39 +287,165 @@
   // ------------------------------------------------------------- player
 
   var audio = $("audio");
+  var video = $("mvVideo");
+  var mvLayer = $("mvLayer");
+
+  // 视频和音频共用一条播放条：mvOn 决定当前听谁。
+  var mvOn = false;
+
+  function media() {
+    return mvOn ? video : audio;
+  }
 
   function currentTrack() {
     return state.queue[state.index] || null;
+  }
+
+  function syncNowPlaying(t) {
+    $("nowTitle").textContent = t.title;
+    $("nowArtist").textContent = t.artist || "未知歌手";
+    $("cover").textContent = isVideo(t) ? "▶" : "♪";
   }
 
   function playAt(i) {
     if (i < 0 || i >= state.queue.length) return;
     state.index = i;
     var t = state.queue[i];
+    syncNowPlaying(t);
+    renderTracks();
+
+    if (isVideo(t)) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      openMV(t);
+      return;
+    }
+
+    closeMV();
     audio.src = "/api/tracks/" + t.id + "/stream";
     audio.play().catch(function (err) {
       if (String(err).indexOf("NotAllowed") === -1) toast("无法播放：" + t.title, true);
     });
-    $("nowTitle").textContent = t.title;
-    $("nowArtist").textContent = t.artist || "未知歌手";
-    $("cover").textContent = "♪";
     $("playBtn").textContent = "❚❚";
-    renderTracks();
   }
+
+  // ------------------------------------------------------------- mv layer
+
+  function openMV(t) {
+    mvOn = true;
+    mvLayer.classList.remove("hidden");
+    $("mvTitle").textContent = t.title;
+    $("mvSub").textContent = (t.artist || "未知歌手") + (t.album ? " · " + t.album : "");
+    $("mvDownload").href = "/api/tracks/" + t.id + "/stream?download=1";
+
+    var note = $("mvNote");
+    var mime = t.mime || "";
+    // canPlayType 对 mkv / avi 返回空串，正好用来判断要不要退回下载
+    var ok = mime ? video.canPlayType(mime) : "maybe";
+
+    if (!ok) {
+      video.classList.add("hidden");
+      video.removeAttribute("src");
+      video.load();
+      note.classList.remove("hidden");
+      note.textContent = "浏览器解不了 ." + t.ext + " 这种封装。点右上角「下载原文件」，"
+        + "用本地播放器看；mp4（H.264）在浏览器里可以直接播。";
+      $("playBtn").textContent = "▶";
+      return;
+    }
+
+    video.classList.remove("hidden");
+    note.classList.add("hidden");
+    video.src = "/api/tracks/" + t.id + "/stream";
+    video.play().catch(function (err) {
+      if (String(err).indexOf("NotAllowed") === -1) {
+        note.classList.remove("hidden");
+        note.textContent = "这个文件浏览器解不了（可能是 HEVC 编码）。点右上角「下载原文件」用本地播放器打开。";
+      }
+    });
+  }
+
+  function closeMV() {
+    if (!mvOn) return;
+    mvOn = false;
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    mvLayer.classList.add("hidden");
+    $("playBtn").textContent = "▶";
+  }
+
+  $("mvClose").addEventListener("click", function () {
+    closeMV();
+  });
+
+  mvLayer.addEventListener("click", function (e) {
+    if (e.target === mvLayer) closeMV();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && mvOn) closeMV();
+  });
+
+  video.addEventListener("error", function () {
+    if (!mvOn || !video.getAttribute("src")) return;
+    var note = $("mvNote");
+    note.classList.remove("hidden");
+    note.textContent = "这个文件浏览器解不了（可能是 HEVC 编码）。点右上角「下载原文件」用本地播放器打开。";
+  });
+
+  // ------------------------------------------------------------- controls
+
+  function bindMedia(m) {
+    m.addEventListener("play", function () {
+      if (m === media()) $("playBtn").textContent = "❚❚";
+    });
+    m.addEventListener("pause", function () {
+      if (m === media() && !m.ended) $("playBtn").textContent = "▶";
+    });
+    m.addEventListener("timeupdate", function () {
+      if (m !== media() || !m.duration) return;
+      $("seek").value = String(m.currentTime / m.duration * 1000);
+      $("curTime").textContent = fmtTime(m.currentTime);
+      $("durTime").textContent = fmtTime(m.duration);
+      if ("mediaSession" in navigator) {
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: currentTrack() ? currentTrack().title : "",
+            artist: currentTrack() ? (currentTrack().artist || "未知歌手") : "",
+            album: currentTrack() ? (currentTrack().album || "") : ""
+          });
+        } catch (e) {}
+      }
+    });
+    m.addEventListener("ended", function () {
+      if (m !== media() || !state.queue.length) return;
+      playAt((state.index + 1) % state.queue.length);
+    });
+  }
+
+  bindMedia(audio);
+  bindMedia(video);
+
+  audio.addEventListener("error", function () {
+    if (audio.getAttribute("src") && !mvOn) toast("播放失败，可能登录已过期", true);
+  });
 
   $("playBtn").addEventListener("click", function () {
     if (!state.queue.length) { toast("先上传或选择一首歌"); return; }
-    if (audio.paused) {
-      if (!audio.src) { playAt(0); return; }
-      audio.play();
-    } else {
-      audio.pause();
+    if (mvOn && !video.getAttribute("src")) {
+      toast("这个格式浏览器解不了，先下载原文件");
+      return;
     }
+    var m = media();
+    if (!m.getAttribute("src")) { playAt(state.index >= 0 ? state.index : 0); return; }
+    if (m.paused) m.play(); else m.pause();
   });
 
   $("prevBtn").addEventListener("click", function () {
     if (!state.queue.length) return;
-    if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+    if (media().currentTime > 3) { media().currentTime = 0; return; }
     playAt((state.index - 1 + state.queue.length) % state.queue.length);
   });
 
@@ -321,46 +454,24 @@
     playAt((state.index + 1) % state.queue.length);
   });
 
-  audio.addEventListener("play", function () { $("playBtn").textContent = "❚❚"; });
-  audio.addEventListener("pause", function () { $("playBtn").textContent = "▶"; });
-  audio.addEventListener("timeupdate", function () {
-    if (!audio.duration) return;
-    $("seek").value = String(audio.currentTime / audio.duration * 1000);
-    $("curTime").textContent = fmtTime(audio.currentTime);
-    $("durTime").textContent = fmtTime(audio.duration);
-    if ("mediaSession" in navigator) {
-      try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: currentTrack() ? currentTrack().title : "",
-          artist: currentTrack() ? (currentTrack().artist || "未知歌手") : "",
-          album: currentTrack() ? currentTrack().album : ""
-        });
-      } catch (e) {}
-    }
-  });
-  audio.addEventListener("ended", function () {
-    if (!state.queue.length) return;
-    playAt((state.index + 1) % state.queue.length);
-  });
-  audio.addEventListener("error", function () {
-    if (audio.src) toast("播放失败，可能登录已过期", true);
-  });
-
-  var seeking = false;
   $("seek").addEventListener("input", function () {
-    seeking = true;
-    if (audio.duration) $("curTime").textContent = fmtTime(this.value / 1000 * audio.duration);
+    var m = media();
+    if (m.duration) $("curTime").textContent = fmtTime(this.value / 1000 * m.duration);
   });
   $("seek").addEventListener("change", function () {
-    if (audio.duration) audio.currentTime = this.value / 1000 * audio.duration;
-    seeking = false;
+    var m = media();
+    if (m.duration) m.currentTime = this.value / 1000 * m.duration;
   });
 
   $("volume").addEventListener("input", function () {
     audio.volume = this.value / 100;
+    video.volume = this.value / 100;
     localStorage.setItem("mc_volume", this.value);
   });
-  audio.volume = Number(localStorage.getItem("mc_volume") || 100) / 100;
+
+  var savedVol = Number(localStorage.getItem("mc_volume") || 100) / 100;
+  audio.volume = savedVol;
+  video.volume = savedVol;
 
   // ------------------------------------------------------------- upload
 
@@ -387,6 +498,8 @@
 
       var form = new FormData();
       form.append("file", file);
+      // 服务端要求每个上传都说明来源，否则按"旧客户端"拒收
+      form.append("source", "manual");
 
       var xhr = new XMLHttpRequest();
       xhr.open("POST", "/api/tracks");

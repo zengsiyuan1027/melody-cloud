@@ -53,6 +53,7 @@ def track_json(row):
         "album": row["album"],
         "size": row["size"],
         "ext": row["ext"],
+        "mime": config.ALLOWED_EXT.get(row["ext"], ("application/octet-stream", None))[0],
         "sha256": row["sha256"] if "sha256" in keys else "",
         "favorite": bool(row["favorite"]),
         "subtitle_ext": sub_ext or "",
